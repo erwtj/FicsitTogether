@@ -3,6 +3,7 @@ import { type NodeProps, Position } from "@xyflow/react";
 import { Card } from "react-bootstrap";
 import { getItem } from "ficlib";
 import { sameIdAndData } from "../utils/nodeProps.ts";
+import { SelectedByOthers } from "../components/SelectedByOthers.tsx";
 import { ItemHandle } from "../handles/ItemHandle";
 import { NumberInput } from "../components/NumberInput";
 import { useYjsMutation } from "../hooks/useYjsMutation";
@@ -30,6 +31,7 @@ export const ItemSpawnerNode = memo(function ItemSpawnerNode({
 
     return (
         <div className="react-flow__node-default p-0">
+            <SelectedByOthers nodeId={id}/>
             <Card>
                 <Card.Body className="p-3 pb-2">
                     <div className="container">

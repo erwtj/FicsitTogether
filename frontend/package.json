@@ -25,6 +25,7 @@
     "react-circular-progressbar": "^2.2.0",
     "react-dom": "^19.2.0",
     "react-router-dom": "^7.13.0",
+    "y-protocols": "^1.0.7",
     "yjs": "^13.6.29",
     "zod": "^3.25.76"
   },

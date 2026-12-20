@@ -61,6 +61,10 @@ export function NodesPageContent() {
                 In both situations, a screen will pop up where you need to select the recipe or type of node you want to place.
             </p>
             <VideoAccordion source="/media/HelpModal/Videos/NodesPlacement.webm" title="Show Node Placement Video"/>
+            <p className="mt-3">
+                The names in the top-right corner show who else is working in this project, each with their own color.
+                A node that someone else has selected gets an outline in their color, so you can see what they are working on.
+            </p>
 
             <h3 id="input-nodes" className="mt-3">Input Nodes</h3>
             <p>

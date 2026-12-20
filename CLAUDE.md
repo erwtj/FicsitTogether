@@ -43,6 +43,14 @@ A project's chart, name and description are edited only over the WebSocket. Ther
 - **Client** (`frontend/src/editor/hooks/useYjsSync.ts`): implements a custom binary protocol (first byte is the message type) whose `MESSAGE_*` constants are duplicated in `projectSocket.ts`; keep them in sync. Nothing is sent until the initial server state has arrived, so a blank doc cannot wipe the project. Every 15s it compares state vectors with the server, which repairs missed updates and detects dead connections. Automatic reconnect is disabled (`RECONNECT_DELAY_MS = -1`); users are told to refresh.
 - **Every save passes through `sanitizeChart`** (`backend/src/utils/chartValidator.ts`), as do JSON uploads. It rebuilds nodes and edges from known fields and *silently drops* anything else. A new node type or data field that is not added there works live in the editor and then disappears after a reload.
 
+### Who is connected (awareness)
+
+Names, colors and selected nodes are shared with the Yjs awareness protocol (`y-protocols`), separate from the document and never saved.
+
+- The server decides who someone is. It sends every connection its identity (`MESSAGE_IDENTITY`: id, username and a random color that is free in the project), and `rebuildAwarenessUpdate` (`backend/src/utils/awareness.ts`) takes only the selection from what a client sends. Other users see everything in this state, so never add Auth0 data or an email address.
+- Both sides stop the timer of `Awareness` that removes silent clients: browsers pause timers in background tabs. Someone is online as long as the connection exists.
+- `editor/utils/presence.ts` keeps the state outside of React. Nodes subscribe to their own colors (`SelectedByOthers`), so a selection of someone else doesn't render the whole editor. Do not put it in `node.data`.
+
 ### React Flow state and the Y.Doc are updated in parallel
 
 The Yjs observers ignore transactions with origin `"local"`, so a local edit must update both React Flow state and the Y.Doc, the latter inside `doc.transact(..., LOCAL_ORIGIN)`. That origin is also what makes an edit undoable. From node/edge components use the helpers in `useYjsMutation.ts`; structural changes and connections are handled in `useNodeEdgeHandlers.ts`. Node positions are written to Yjs only when a drag ends (or 300ms after the last arrow key, see `flushNudges`), and node sizes never: nodes are stored as whole objects, so any extra write can overwrite someone else's edit. Updates received from the server are applied with origin `"remote"` and must not be sent back.

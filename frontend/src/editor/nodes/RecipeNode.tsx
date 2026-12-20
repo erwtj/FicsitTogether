@@ -3,6 +3,7 @@ import { type NodeProps, Position } from "@xyflow/react";
 import { Card } from "react-bootstrap";
 import { getRecipe, getBuilding, getItem } from "ficlib";
 import { sameIdAndData } from "../utils/nodeProps.ts";
+import { SelectedByOthers } from "../components/SelectedByOthers.tsx";
 import { ItemHandle } from "../handles/ItemHandle";
 import {roundTo3Decimals, isItemSolid} from "../../utils/throughputUtil.ts";
 import { type RecipeNodeType, type NodeFactor } from "../types";
@@ -61,6 +62,7 @@ export const RecipeNode = memo(function RecipeNode({
 
     return (
         <div className="react-flow__node-default p-0">
+            <SelectedByOthers nodeId={id}/>
             {inputHandles.map(h => (
                 <ItemHandle key={h.id} item={h.item} id={h.id} type="target"
                             position={Position.Top} style={{ left: h.position }} />

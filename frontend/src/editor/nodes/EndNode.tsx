@@ -3,6 +3,7 @@ import { type NodeProps, Position } from "@xyflow/react";
 import { Card, Form } from "react-bootstrap";
 import { getItem } from "ficlib";
 import { sameIdAndData } from "../utils/nodeProps.ts";
+import { SelectedByOthers } from "../components/SelectedByOthers.tsx";
 import { ItemHandle } from "../handles/ItemHandle";
 import { roundTo3Decimals, isItemSolid } from "../../utils/throughputUtil.ts";
 import { type EndNodeType } from "../types";
@@ -34,6 +35,7 @@ export const EndNode = memo(function EndNode({ id, data }: NodeProps<EndNodeType
 
     return (
         <div className={"react-flow__node-default p-0"}>
+            <SelectedByOthers nodeId={id}/>
             <ItemHandle item={item} id={handleId} type={"target"}
                         position={Position.Top} style={{ left: "50%" }}/>
 

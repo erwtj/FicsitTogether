@@ -24,7 +24,7 @@ function isFiniteNumber(v: unknown): v is number {
     return typeof v === 'number' && isFinite(v);
 }
 
-function isNodeId(v: string): boolean {
+export function isNodeId(v: string): boolean {
     return /^node-[0-9a-f]{32}$/i.test(v);
 }
 
