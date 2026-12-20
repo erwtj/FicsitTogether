@@ -29,7 +29,7 @@ export const ClientSettingsModal = ({show, handleClose}: ClientSettingsModalProp
     }
 
     return (
-        <Modal show={show} onHide={handleClose} centered={true} animation={false}>
+        <Modal show={show} onHide={handleClose} className="nokey" centered={true} animation={false}>
             <Modal.Header closeButton>
                 <Modal.Title>Settings</Modal.Title>
             </Modal.Header>

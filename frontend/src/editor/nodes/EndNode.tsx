@@ -26,6 +26,7 @@ export const EndNode = memo(function EndNode({ id, data }: NodeProps<EndNodeType
 
     const toggleConvertTickets = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
         updateNodeData(id, { sinkOutput: e.target.checked });
+        e.target.blur(); // React Flow ignores its keys, like Delete, while an input has focus
     }, [id, updateNodeData]);
 
     if (!item)

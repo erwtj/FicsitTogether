@@ -4,6 +4,7 @@
 import type { PublicProjectDTO } from "dtolib";
 import {type ItemEdgeData, nodeColor} from "../editor/types";
 import { useFactorySync } from "../editor/hooks/useFactorySync";
+import { fitViewOptions, minZoomFor } from "../editor/utils/viewport.ts";
 import {CanvasMiniMap} from "../editor/components/CanvasMiniMap.tsx";
 import {nodeTypes} from "./nodes";
 import {edgeTypes} from "./edges";
@@ -12,6 +13,12 @@ import { useEffect } from "react";
 import "./ChartViewer.css";
 import {useClientSettings} from "../hooks/useClientSettings.ts";
 import {OverviewSidePanel} from "./components/OverviewSidePanel.tsx";
+
+// Static, so React Flow doesn't see a change on every render
+const nodeOrigin: [number, number] = [0.5, 0];
+const defaultEdgeOptions = { style: { strokeWidth: 1.75 } };
+const deleteKeyCodes = ['Backspace', 'Delete'];
+const multiSelectionKeyCodes = ['Shift', 'Control', 'Meta'];
 
 // Drop persisted measurement fields so React Flow measures node width/height from the current DOM/CSS.
 function resetNodeMeasurements(node: Node): Node {
@@ -58,12 +65,14 @@ function ViewProject({ project }: { project: PublicProjectDTO }) {
             onEdgesChange={onEdgesChange}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
-            defaultEdgeOptions={{ style: { strokeWidth: 1.75 } }}
+            defaultEdgeOptions={defaultEdgeOptions}
             zoomOnDoubleClick={false}
-            nodeOrigin={[0.5, 0.0]}
-            deleteKeyCode={['Backspace', 'Delete']}
-            multiSelectionKeyCode={['Shift', 'Control']}
+            nodeOrigin={nodeOrigin}
+            minZoom={minZoomFor(nodes.length)}
+            deleteKeyCode={deleteKeyCodes}
+            multiSelectionKeyCode={multiSelectionKeyCodes}
             fitView
+            fitViewOptions={fitViewOptions}
         >
             <Background variant={BackgroundVariant.Cross} className="bg" color="#413D46" gap={40} />
             {clientSettings.minimapEnabled && <CanvasMiniMap className="bg-body" nodeColor={clientSettings.minimapColors ? nodeColor : undefined}/>}

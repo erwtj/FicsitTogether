@@ -4,7 +4,7 @@ import {getItem, getBuilding, type Item, type Recipe} from "ficlib";
 import {LightningFill} from "react-bootstrap-icons";
 
 const SpawnRecipeCard = ({ item, onSelect }: { item: Item, onSelect: () => void }) => (
-    <div onClick={onSelect} className="recipeCard p-2 fs-8">
+    <button type="button" data-card="other" onClick={onSelect} className="recipeCard p-2 fs-8">
         <div className="d-flex flex-row gap-1 pe-2">
             <div className="left-col text-center">
                 <img alt={item.displayName} className="recipeBigIcon" src={`/media/${item.icon}_256.webp`} draggable={false}/>
@@ -14,7 +14,7 @@ const SpawnRecipeCard = ({ item, onSelect }: { item: Item, onSelect: () => void 
                 <span className="text-muted">Spawn output</span>
             </div>
         </div>
-    </div>
+    </button>
 );
 
 const ItemThroughputDisplay = ({className, duration, amount}: {className: string, duration: number, amount: number}) => {
@@ -41,7 +41,7 @@ const RecipeCard = ({ recipe, selectedItem, onSelect }: { recipe: Recipe, select
     const buildingDisplayName = getBuilding(recipe.producedIn)?.displayName || recipe.producedIn;
 
     return (
-        <div onClick={onSelect} className="recipeCard p-2 fs-8">
+        <button type="button" data-card="recipe" onClick={onSelect} className="recipeCard p-2 fs-8">
             <div className="d-flex flex-row gap-1 pe-2">
                 <div className="left-col text-center">
                     <img alt={mainOutputItem.displayName} className="recipeBigIcon"
@@ -66,7 +66,7 @@ const RecipeCard = ({ recipe, selectedItem, onSelect }: { recipe: Recipe, select
                     )}
                 </div>
             </div>
-        </div>
+        </button>
     );
 };
 
@@ -74,7 +74,7 @@ const PowerRecipeCard = ({ recipe, item, onSelect }: { recipe: Recipe, item: Ite
     const building = getBuilding(recipe.producedIn)!;
 
     return (
-    <div onClick={onSelect} className="recipeCard p-2 fs-8" style={{ minHeight: "80px" }}>
+    <button type="button" data-card="recipe" onClick={onSelect} className="recipeCard p-2 fs-8" style={{ minHeight: "80px" }}>
         <div className="d-flex flex-row gap-1 pe-2">
             <div className="left-col text-center">
                 <img alt={item.displayName} className="recipeBigIcon" src={`/media/${item.icon}_256.webp`} draggable={false}/>
@@ -93,11 +93,11 @@ const PowerRecipeCard = ({ recipe, item, onSelect }: { recipe: Recipe, item: Ite
                 )}
             </div>
         </div>
-    </div>);
+    </button>);
 };
 
 const CountRecipeCard = ({ item, onSelect }: { item: Item, onSelect: () => void }) => (
-    <div onClick={onSelect} className="recipeCard p-2 fs-8" style={{ minHeight: "80px" }}>
+    <button type="button" data-card="other" onClick={onSelect} className="recipeCard p-2 fs-8" style={{ minHeight: "80px" }}>
         <div className="d-flex flex-row gap-1 pe-2">
             <div className="left-col text-center">
                 <img alt={item.displayName} className="recipeBigIcon" src={`/media/${item.icon}_256.webp`} draggable={false}/>
@@ -107,7 +107,7 @@ const CountRecipeCard = ({ item, onSelect }: { item: Item, onSelect: () => void 
                 <span className="text-muted">Count input</span>
             </div>
         </div>
-    </div>
+    </button>
 );
 
 export {PowerRecipeCard, CountRecipeCard, SpawnRecipeCard, RecipeCard};

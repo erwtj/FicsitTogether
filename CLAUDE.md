@@ -45,7 +45,7 @@ A project's chart, name and description are edited only over the WebSocket. Ther
 
 ### React Flow state and the Y.Doc are updated in parallel
 
-The Yjs observers ignore transactions with origin `"local"`, so a local edit must update both React Flow state and the Y.Doc, the latter inside `doc.transact(..., LOCAL_ORIGIN)`. That origin is also what makes an edit undoable. From node/edge components use the helpers in `useYjsMutation.ts`; structural changes and connections are handled in `useNodeEdgeHandlers.ts`. Node positions are written to Yjs only when a drag ends, and node sizes never: nodes are stored as whole objects, so any extra write can overwrite someone else's edit. Updates received from the server are applied with origin `"remote"` and must not be sent back.
+The Yjs observers ignore transactions with origin `"local"`, so a local edit must update both React Flow state and the Y.Doc, the latter inside `doc.transact(..., LOCAL_ORIGIN)`. That origin is also what makes an edit undoable. From node/edge components use the helpers in `useYjsMutation.ts`; structural changes and connections are handled in `useNodeEdgeHandlers.ts`. Node positions are written to Yjs only when a drag ends (or 300ms after the last arrow key, see `flushNudges`), and node sizes never: nodes are stored as whole objects, so any extra write can overwrite someone else's edit. Updates received from the server are applied with origin `"remote"` and must not be sent back.
 
 Rules that prevent lost work and screens that differ:
 
@@ -54,13 +54,17 @@ Rules that prevent lost work and screens that differ:
 - Automatic writes, like the Somersloop reset, may only run on the screen of the person who caused them.
 - The server removes edges without a node (`removeDanglingEdges`).
 
-Number fields in nodes and edges use `components/NumberInput.tsx`, which reports a value once, on blur or Enter. Do not apply every keystroke: typing 150 passes through 1, which would reset Somersloops and scale the whole factory.
+Keyboard shortcuts must do nothing while someone is typing or a window is open, otherwise they delete or undo things in the chart behind it: check `isTypingTarget` and `isModalOpen` (`utils/keyboardUtil.ts`), and give every `<Modal>` the class `nokey`, which React Flow looks for. List new shortcuts on the Shortcuts page of the help modal.
+
+Number fields in nodes and edges use `components/NumberInput.tsx`, which reports a value once, on blur or Enter (`live` is only for forms with a save button). Do not apply every keystroke: typing 150 passes through 1, which would reset Somersloops and scale the whole factory.
 
 ### Derived values: `_`-prefixed node data
 
 `useFactorySync` computes building factors, over-used outputs and sink totals from the graph and stores them on `node.data` under `_`-prefixed keys. These are local only: pass nodes through `stripComputedFields` before writing them to Yjs. The hook skips recalculation using `nodeDataFingerprint`, so a new data field that affects calculations must be added to that fingerprint. In the editor it also resets Somersloop setups that no longer fit.
 
 From 150 nodes on, the editor renders only what is in view (`onlyRenderVisibleElements`), so logic that must run for every node cannot live in a node component. `DetourEdges` draws the edges React Flow would wrongly hide because of their movable points.
+
+How far you can zoom out depends on the size of the chart (`utils/viewport.ts`), because drawing 1000 nodes at once takes a quarter of a second per frame.
 
 Dragging a large selection moves every node on each frame, so keep these in place: node components use `memo(..., sameIdAndData)` (add any other prop a node starts using to that comparison), `onNodesChangeInternal` marks only the grabbed node as `dragging` (React Flow mounts every node with that flag, even out of view; use `pendingPositions` to know what is being dragged), and `CanvasMiniMap` replaces React Flow's per-node SVG minimap.
 

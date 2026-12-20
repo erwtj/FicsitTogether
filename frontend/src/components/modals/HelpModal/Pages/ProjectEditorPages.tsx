@@ -1,3 +1,4 @@
+import {Fragment} from "react";
 import {VideoAccordion} from "../VideoAccordion.tsx";
 import "../HelpModal.tsx.css"
 
@@ -254,6 +255,47 @@ export function SidePanelPageContent() {
             <p className="border-start border-3 ps-2 pb-1 text-muted">
                 If you enable I/O summing in your settings, the input and output will be summed against each other. 
                 Meaning that if a factory produces 10 iron and consumes 7 iron, it will show 3 iron output and no iron input.
+            </p>
+        </div>
+    )
+}
+
+const SHORTCUTS: [string, string][] = [
+    ["Double-click the grid", "Place a node"],
+    ["Drag from a handle", "Connect it, or release it on the grid to place a node"],
+    ["Click", "Select one node or edge"],
+    ["Ctrl + click", "Add to the selection, or remove from it. For nodes, Shift works too"],
+    ["Shift + drag", "Select everything in a box"],
+    ["Ctrl + A", "Select all nodes"],
+    ["Escape", "Clear the selection"],
+    ["Delete or Backspace", "Delete the selection"],
+    ["Arrow keys", "Move the selected nodes, with Shift for bigger steps"],
+    ["Ctrl + Z", "Undo"],
+    ["Ctrl + Shift + Z or Ctrl + Y", "Redo"],
+    ["Space + drag", "Move the view, also when the mouse is on a node"],
+    ["Enter or Escape in a number", "Apply or cancel the new amount"],
+    ["Double-click a point of an edge", "Remove that point"],
+    ["H", "Open this help"],
+];
+
+export function ShortcutsPageContent() {
+    return (
+        <div className="text-start justify-content-center">
+            <h1>Shortcuts</h1>
+            <p>On a Mac, use Cmd instead of Ctrl.</p>
+            <dl className="row">
+                {SHORTCUTS.map(([keys, action]) => (
+                    <Fragment key={keys}>
+                        <dt className="col-5 pb-2">{keys}</dt>
+                        <dd className="col-7 pb-2 mb-0">{action}</dd>
+                    </Fragment>
+                ))}
+            </dl>
+
+            <h3 className="mt-3">Choosing a Recipe</h3>
+            <p>
+                Type to search for an item or a recipe, press Enter to go to the recipes and Enter again to place the node.
+                Use the arrow keys to move between the items and the recipes.
             </p>
         </div>
     )

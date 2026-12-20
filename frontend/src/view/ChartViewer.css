@@ -6,12 +6,12 @@
 }
 
 .react-flow__node.selected > .react-flow__node-default > .card{
-    outline: 1px solid #78648f;
+    outline: 2px solid #b79fd1;
     border-radius: 0.375rem;
 }
 
 .react-flow__edge.selected > .react-flow__edge-path{
-    stroke: #78648f !important;
+    stroke: #b79fd1 !important;
 }
 
 .react-flow__minimap-mask {

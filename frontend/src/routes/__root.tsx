@@ -6,6 +6,7 @@ import {z} from 'zod';
 import PublicNavHeader from "../components/nav/PublicNavHeader.tsx";
 import {useHelpModal} from "../hooks/useHelpModal.ts";
 import {HelpModal} from "../components/modals/HelpModal/HelpModal.tsx";
+import {isModalOpen, isTypingTarget} from "../utils/keyboardUtil.ts";
 
 const rootSearchSchema = z.object({
     error: z.string().optional(),
@@ -74,14 +75,8 @@ function RootComponent() {
             // ignore shortcuts with modifiers
             if (e.ctrlKey || e.metaKey || e.altKey) return;
 
-            // don't hijack typing inside inputs/contenteditable
-            const target = e.target as HTMLElement | null;
-            const isTypingTarget =
-                target?.tagName === 'INPUT' ||
-                target?.tagName === 'TEXTAREA' ||
-                target?.isContentEditable;
-
-            if (isTypingTarget) return;
+            // don't hijack typing, or open a second window on top of another
+            if (isTypingTarget(e.target) || isModalOpen()) return;
 
             if (e.code === 'KeyH') {
                 const path = state.matches[1]?.pathname || '';

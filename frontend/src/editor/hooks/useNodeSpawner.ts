@@ -28,6 +28,10 @@ export type PendingConnection = {
     throughput: number;
 };
 
+function unselect<T extends { selected?: boolean }>(element: T): T {
+    return element.selected ? { ...element, selected: false } : element;
+}
+
 export function useNodeSpawner(
     ydocRef: React.RefObject<Y.Doc | null>,
     setNodes: React.Dispatch<React.SetStateAction<Node[]>>,
@@ -71,7 +75,9 @@ export function useNodeSpawner(
 
             doc.transact(() => {
                 nodeMap.set(nodeId, stripComputedFields(newNode!));
-                setNodes((nodes) => [...nodes, newNode!]);
+                // Select the new node and nothing else, so Delete removes what was just placed and not something older
+                setNodes((nodes) => [...nodes.map(unselect), { ...newNode!, selected: true }]);
+                setEdges((edges) => edges.map(unselect));
 
                 if (!pendingConnection) return;
 

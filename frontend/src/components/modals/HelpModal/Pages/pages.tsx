@@ -1,5 +1,5 @@
 import type {PageInfo} from "../HelpModal.tsx";
-import {EdgesPageContent, NodesPageContent, SloopingPageContent, SidePanelPageContent} from "./ProjectEditorPages.tsx";
+import {EdgesPageContent, NodesPageContent, ShortcutsPageContent, SloopingPageContent, SidePanelPageContent} from "./ProjectEditorPages.tsx";
 import {AccountPageContent, SettingsPageContent, TroubleshootingPageContent} from "./GeneralPages.tsx";
 import {
     DirectoriesPageContent, OverviewPageContent,
@@ -79,6 +79,11 @@ const projectEditorPages: PageInfo = {
             id: "sidePanel",
             title: "Side Panel",
             content: <SidePanelPageContent/>
+        },
+        {
+            id: "shortcuts",
+            title: "Shortcuts",
+            content: <ShortcutsPageContent/>
         }
     ]
 }

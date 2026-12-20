@@ -1,5 +1,5 @@
 ﻿import { useCallback } from "react";
-import { type Node, type Edge, useReactFlow } from "@xyflow/react";
+import { type Node, type Edge, useStoreApi } from "@xyflow/react";
 import { useYjsContext } from "../context/YjsContext";
 import { stripComputedFields } from "../utils/idUtils";
 import type {ItemEdgeData} from "../types.ts";
@@ -13,7 +13,7 @@ const LOCAL_ORIGIN = "local";
  */
 export function useYjsMutation() {
     const { ydocRef, setNodes, setEdges } = useYjsContext();
-    const reactflow = useReactFlow();
+    const store = useStoreApi(); // Every edge uses this hook, and useReactFlow subscribes to the store
 
     const applyGraphDataPatches = useCallback(
         (
@@ -163,9 +163,10 @@ export function useYjsMutation() {
 
     const updateEdgeDataWithBackPropagation = useCallback(
         (edgeId: string, throughput: number) => {
+            const { nodes, edges } = store.getState();
             const patchSet = buildBackPropagationPatch(
-                reactflow.getNodes(),
-                reactflow.getEdges() as Edge<ItemEdgeData>[],
+                nodes,
+                edges as Edge<ItemEdgeData>[],
                 edgeId,
                 throughput,
             );
@@ -181,7 +182,7 @@ export function useYjsMutation() {
             );
             return true;
         },
-        [applyGraphDataPatches, reactflow, updateEdgeData],
+        [applyGraphDataPatches, store, updateEdgeData],
     );
 
     return { updateNodeData, updateEdgeData, updateNodeAndSingleEdgeData, updateEdgeDataWithBackPropagation };

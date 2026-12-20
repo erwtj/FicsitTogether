@@ -37,6 +37,16 @@ function nodeDataFingerprint(nodes: Node[]): string {
     }).join("|");
 }
 
+/** Selecting an edge also creates a new array, but nothing has to be calculated for that */
+function sameGraph(a: Edge<ItemEdgeData>[], b: Edge<ItemEdgeData>[]): boolean {
+    return a === b || (a.length === b.length && a.every((edge, i) => {
+        const other = b[i];
+        return edge === other || (edge.id === other.id && edge.data === other.data
+            && edge.source === other.source && edge.target === other.target
+            && edge.sourceHandle === other.sourceHandle && edge.targetHandle === other.targetHandle);
+    }));
+}
+
 const NO_EDGES: Edge<ItemEdgeData>[] = [];
 
 /**
@@ -61,12 +71,12 @@ export function useFactorySync(
 
     useEffect(() => {
         const fingerprint = nodeDataFingerprint(nodes);
-        const edgesChanged = prevEdgesRef.current !== edges;
+        const edgesChanged = !sameGraph(prevEdgesRef.current, edges);
         const nodesChanged = prevNodeFingerprintRef.current !== fingerprint;
 
+        prevEdgesRef.current = edges;
         if (!edgesChanged && !nodesChanged) return;
 
-        prevEdgesRef.current = edges;
         prevNodeFingerprintRef.current = fingerprint;
 
         const incomingByNode = groupEdgesBy(edges, "target");

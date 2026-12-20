@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { memo, useCallback, useState } from "react";
 import { Offcanvas, Toast } from "react-bootstrap";
 import {
     ArrowLeft,
@@ -10,7 +10,7 @@ import {
     Gear,
     LightningFill,
 } from "react-bootstrap-icons";
-import { useNodes } from "@xyflow/react";
+import { useStore, type Node } from "@xyflow/react";
 import { useFactoryStats, type ItemThroughput, type BuildingCount } from "../../hooks/useFactoryStats";
 import { useYjsMetadata } from "../../hooks/useYjsMetadata";
 import {roundTo3Decimals, throughputToDisplay} from "../../../utils/throughputUtil";
@@ -116,10 +116,14 @@ function DocumentInfoPanel({
 
 // ─── Factory totals ───────────────────────────────────────────────────────────
 
+/** Positions don't matter for the totals, so dragging doesn't have to calculate them again */
+function haveSameData(a: Node[], b: Node[]): boolean {
+    return a === b || (a.length === b.length && a.every((node, i) => node.data === b[i].data));
+}
+
 // Separate component, so the totals are only calculated while the panel is open.
-// useNodes re-renders on every step of a drag.
 function FactoryTotals() {
-    const nodes = useNodes();
+    const nodes = useStore(state => state.nodes, haveSameData);
     const { inputs, outputs, powerConsumptionMW, powerProductionMW, buildings } =
         useFactoryStats(nodes);
 
@@ -189,7 +193,8 @@ function FactoryTotals() {
 
 // ─── Panel ────────────────────────────────────────────────────────────────────
 
-export function OverviewSidePanel({projectId}: {projectId: string}) {
+// Memoized, the editor renders on every step of a drag
+export const OverviewSidePanel = memo(function OverviewSidePanel({projectId}: {projectId: string}) {
     const [showPanel, setShowPanel] = useState(false);
     const [showDocInfo, setShowDocInfo] = useState(false);
     const [showSettings, setShowSettings] = useState(false);
@@ -223,7 +228,7 @@ export function OverviewSidePanel({projectId}: {projectId: string}) {
         <>
             <ChevronRight
                 size={20}
-                className="text-body opacity-75 clickable-link"
+                className="text-body opacity-75 clickable-link pe-auto"
                 role="button"
                 onClick={handleShow}
             />
@@ -269,4 +274,4 @@ export function OverviewSidePanel({projectId}: {projectId: string}) {
             </Toast>
         </>
     );
-}
+});

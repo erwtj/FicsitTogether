@@ -1,10 +1,12 @@
-import {useState, useMemo, createRef, useEffect} from "react";
+import {memo, useState, useMemo, useRef, useEffect} from "react";
 import {getItemCategories, getAllCategories, getRecipesByInputItem, getAllItems, getItem, getRecipesByOutputItem} from "ficlib"
 import {Modal} from "react-bootstrap";
 import "./RecipeModal.tsx.css";
 import CategorySidebar from "./RecipeModalComponents/CategorySidebar.tsx";
 import ItemGrid from "./RecipeModalComponents/ItemGrid.tsx";
 import {CountRecipeCard, PowerRecipeCard, RecipeCard, SpawnRecipeCard} from "./RecipeModalComponents/RecipeCards.tsx";
+import {bestMatch, matchesSearch, searchItems} from "../../utils/itemSearch.ts";
+import {focusInDirection} from "../../utils/arrowNavigation.ts";
 
 export type RecipeModalProps = {
     show: boolean;
@@ -20,20 +22,25 @@ function getRelevantItemsForInput(requiredInput: string): string[] {
     return [requiredInput, ...outputNames];
 }
 
+// Wide enough to show the recipes next to the results, and most likely not a phone with an on-screen keyboard
+const isWideScreen = () => window.innerWidth >= 768;
+const OTHER_CATEGORY = "Other";
+
 function RecipeModal({ show, onModalSubmit, RequiredInput, RequiredOutput }: RecipeModalProps) {
-    const [selectedItem, setSelectedItem] = useState<string | null>(RequiredOutput ?? null);
+    const [clickedItem, setClickedItem] = useState<string | null>(RequiredOutput ?? null);
     const [searchTerm, setSearchTerm] = useState("");
-    const searchBarRef = createRef<HTMLInputElement>();
+    const searchBarRef = useRef<HTMLInputElement>(null);
+    const resultsRef = useRef<HTMLDivElement>(null);
+    const recipesRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
         // Only auto-focus on non-mobile devices to avoid popup keyboard
-        if (show && window.innerWidth >= 768) 
-            searchBarRef.current?.focus();
-    }, [searchBarRef, show]);
-    
+        if (!show || !isWideScreen()) return;
+        if (searchBarRef.current) searchBarRef.current.focus();
+        else focusFirstRecipe(recipesRef.current);
+    }, [show]);
+
     const handleClose = () => {
-        setSelectedItem(null);
-        setSearchTerm("");
         onModalSubmit('none', null);
     }
     
@@ -42,10 +49,7 @@ function RecipeModal({ show, onModalSubmit, RequiredInput, RequiredOutput }: Rec
     }
 
     const handleItemSelect = (classname: string) => {
-        if (selectedItem === classname)
-            setSelectedItem(null);
-        else
-            setSelectedItem(classname);
+        setClickedItem(selectedItem === classname ? null : classname);
     }
 
     const relevantItems = useMemo(() => {
@@ -54,22 +58,29 @@ function RecipeModal({ show, onModalSubmit, RequiredInput, RequiredOutput }: Rec
     }, [RequiredInput, RequiredOutput]);
 
     const filteredItems = useMemo(() => {
-        const search = searchTerm.trim().toLowerCase();
-        return search !== ""
-            ? relevantItems.filter(className => getItem(className)?.displayName.toLowerCase().includes(search))
-            : relevantItems;
-    }, [relevantItems, searchTerm]);
+        return searchItems(relevantItems, searchTerm, r => !RequiredInput || r.input.some(i => i.name === RequiredInput));
+    }, [relevantItems, searchTerm, RequiredInput]);
+
+    // While searching, the best result is selected by itself so its recipes show right away
+    const selectedItem = clickedItem && filteredItems.includes(clickedItem)
+        ? clickedItem
+        : searchTerm.trim() !== "" && isWideScreen() ? bestMatch(filteredItems, searchTerm) : null;
 
     const categoryMap = useMemo(() => {
         const map = new Map<string, string[]>();
         // Keep category order
         getAllCategories().forEach(category => map.set(category.category, []));
+        map.set(OTHER_CATEGORY, []);
 
         // Insert items into correct category
         for (const itemClassName of filteredItems) {
-            getItemCategories(itemClassName).forEach(cat => {
+            const categories = getItemCategories(itemClassName);
+            categories.forEach(cat => {
                 map.get(cat)?.push(itemClassName);
             });
+            // Skip items that no recipe makes or uses, like the Somersloop
+            if (categories.length === 0 && (getRecipesByOutputItem(itemClassName).length > 0 || getRecipesByInputItem(itemClassName).length > 0))
+                map.get(OTHER_CATEGORY)?.push(itemClassName);
         }
 
         // Remove empty categories
@@ -86,6 +97,14 @@ function RecipeModal({ show, onModalSubmit, RequiredInput, RequiredOutput }: Rec
         return getRecipesByOutputItem(selectedItem)
             .filter(r => !RequiredInput || r.input.some(i => i.name === RequiredInput))
             .sort((a, b) => {
+                // Searched for a recipe by name
+                if (searchTerm.trim() !== "") {
+                    const aMatches = matchesSearch(a.displayName, searchTerm);
+                    const bMatches = matchesSearch(b.displayName, searchTerm);
+                    if (aMatches !== bMatches)
+                        return aMatches ? -1 : 1;
+                }
+
                 const aIsPrimary = a.output[0]?.name === selectedItem;
                 const bIsPrimary = b.output[0]?.name === selectedItem;
                 if (aIsPrimary !== bIsPrimary)
@@ -98,7 +117,7 @@ function RecipeModal({ show, onModalSubmit, RequiredInput, RequiredOutput }: Rec
 
                 return 0;
             });
-    }, [selectedItem, RequiredInput]);
+    }, [selectedItem, RequiredInput, searchTerm]);
 
     const powerRecipes = useMemo(() =>
             selectedItem ? getRecipesByInputItem(selectedItem).filter(r => r.output.length === 0 && r.input[0]?.name === selectedItem) : []
@@ -109,63 +128,93 @@ function RecipeModal({ show, onModalSubmit, RequiredInput, RequiredOutput }: Rec
         , [selectedItem]);
 
 
-    const handleSelect = (type: 'none' | 'recipe' | 'item-spawner' | 'item-end' | 'power', id: string) => {
-        onModalSubmit(type, id);
-        setSelectedItem(null);
-        setSearchTerm("");
+    const handleKeyDown = (event: React.KeyboardEvent) => {
+        if (event.ctrlKey || event.metaKey || event.altKey) return;
+        const target = event.target as HTMLElement;
+        const cardsIn = (element: HTMLElement | null) => [...element?.querySelectorAll<HTMLElement>("[data-card]") ?? []];
+
+        if (target === searchBarRef.current) {
+            if (event.key === "Enter") focusFirstRecipe(recipesRef.current);
+            else if (event.key === "ArrowDown") (selectedCard(resultsRef.current) ?? cardsIn(resultsRef.current)[0])?.focus();
+            else return;
+            event.preventDefault();
+        } else if (event.key.startsWith("Arrow") && "card" in target.dataset) {
+            event.preventDefault();
+            const list = recipesRef.current?.contains(target) ? recipesRef.current : resultsRef.current;
+            const moved = focusInDirection(cardsIn(list), target, event.key);
+            // From the top row of either list back to the search
+            if (!moved && event.key === "ArrowUp") searchBarRef.current?.focus();
+        } else if (event.key.length === 1 && event.key !== " ") {
+            // Just keep typing to search, also when a card has focus
+            searchBarRef.current?.focus();
+        }
     };
 
     const showEndCards = !RequiredOutput && (!RequiredInput || RequiredInput === selectedItem);
 
     return (
-        <Modal show={show} animation={false} centered onHide={handleClose} dialogClassName="recipe-dialog">
+        <Modal show={show} animation={false} centered onHide={handleClose} onKeyDown={handleKeyDown} className="nokey"
+               dialogClassName={`recipe-dialog${RequiredOutput ? "" : " recipe-dialog-fixed"}`}>
             <Modal.Header closeButton className="w-100">
                 <div className="w-100 d-flex flex-row justify-content-between me-2">
                     <Modal.Title>Items</Modal.Title>
                     {!RequiredOutput && (
-                        <input type="text" placeholder="Search" value={searchTerm} ref={searchBarRef}
+                        <input type="text" placeholder="Search" aria-label="Search items and recipes" value={searchTerm} ref={searchBarRef}
                                onChange={handleSearch} className="form-control w-50"/>
                     )}
                 </div>
             </Modal.Header>
-            <Modal.Body className="smoothScroll row gx-0">
+            <Modal.Body className="smoothScroll row gx-0" ref={resultsRef}>
                 <CategorySidebar categories={[...categoryMap.keys()]}/>
-                <ItemGrid categoryMap={categoryMap} selectedItem={selectedItem} onItemSelect={handleItemSelect}/>
+                {categoryMap.size > 0
+                    ? <ItemGrid categoryMap={categoryMap} selectedItem={selectedItem} onItemSelect={handleItemSelect}/>
+                    : <p className="col text-muted">No items or recipes found for "{searchTerm}"</p>}
             </Modal.Body>
             {selectedItemObj && (
                 <Modal.Footer className="justify-content-start">
                     <div className="w-100">
                         <div className="d-flex flex-row justify-content-between">
                             <h4>Recipes for {selectedItemObj.displayName}</h4>
-                            <button className="bg-transparent border-0 text-muted clickable-link"
-                                    onClick={() => setSelectedItem(null)}>Exit</button>
+                            {clickedItem && !RequiredOutput && (
+                                <button type="button" className="bg-transparent border-0 text-muted clickable-link"
+                                        onClick={() => setClickedItem(null)}>Exit</button>
+                            )}
                         </div>
                         <hr/>
-                        <div className="gap-3 recipeContainer">
+                        <div className="gap-3 recipeContainer" ref={recipesRef}>
                             {!RequiredInput && (
                                 <SpawnRecipeCard item={selectedItemObj}
-                                                 onSelect={() => handleSelect("item-spawner", selectedItem!)}/>
+                                                 onSelect={() => onModalSubmit("item-spawner", selectedItem!)}/>
                             )}
                             {recipeList.map(recipe => (
                                 <RecipeCard key={recipe.className} recipe={recipe} selectedItem={selectedItem!}
-                                            onSelect={() => handleSelect("recipe", recipe.className)}/>
+                                            onSelect={() => onModalSubmit("recipe", recipe.className)}/>
                             ))}
                             {showEndCards && powerRecipes.map(recipe => (
                                 <PowerRecipeCard key={recipe.className} recipe={recipe} item={selectedItemObj}
-                                                 onSelect={() => handleSelect("power", recipe.className)}/>
+                                                 onSelect={() => onModalSubmit("power", recipe.className)}/>
                             ))}
                             {showEndCards && (
                                 <CountRecipeCard item={selectedItemObj}
-                                                 onSelect={() => handleSelect("item-end", selectedItem!)}/>
+                                                 onSelect={() => onModalSubmit("item-end", selectedItem!)}/>
                             )}
                         </div>
                     </div>
                 </Modal.Footer>
             )}
-            <Modal.Footer/>
         </Modal>
     );
 }
 
 
-export default RecipeModal;
+function selectedCard(list: HTMLElement | null) {
+    return list?.querySelector<HTMLElement>("[data-card][aria-pressed=true]");
+}
+
+/** Skips the "Spawn" card, unless there is nothing else */
+function focusFirstRecipe(list: HTMLElement | null) {
+    (list?.querySelector<HTMLElement>("[data-card=recipe]") ?? list?.querySelector<HTMLElement>("[data-card]"))?.focus();
+}
+
+// Not re-rendered when something changes on the canvas behind it
+export default memo(RecipeModal);

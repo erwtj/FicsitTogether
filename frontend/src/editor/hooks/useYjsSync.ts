@@ -4,6 +4,7 @@ import { YMapEvent } from "yjs";
 import { type Node, type Edge } from "@xyflow/react";
 import { mergeRemoteNodes, mergeRemoteEdges } from "../utils/remoteMerge";
 import { createUndoManager } from "../utils/undoManager";
+import { isModalOpen, isTypingTarget } from "../../utils/keyboardUtil";
 
 const MESSAGE_SYNC = 0;
 const MESSAGE_AWARENESS = 1;
@@ -17,9 +18,11 @@ interface UseYjsSyncProps {
     setNodes: React.Dispatch<React.SetStateAction<Node[]>>;
     setEdges: React.Dispatch<React.SetStateAction<Edge[]>>;
     /** Positions of the nodes that are being dragged, not written to the doc yet */
-    pendingPositions: React.RefObject<ReadonlyMap<string, unknown>>;
+    pendingPositions: React.RefObject<Map<string, unknown>>;
     /** Set to whether the last change of the nodes or edges came from someone else */
     lastChangeWasRemote: React.RefObject<boolean>;
+    /** Saves positions that were changed with the arrow keys, so they can be undone */
+    flushNudges: () => void;
 }
 
 const LOCAL_ORIGIN = "local";
@@ -33,7 +36,7 @@ const SYNC_TIMEOUT_MS = 5000; // Timeout for initial sync to complete
 const CHECK_INTERVAL_MS = 15_000;
 const MAX_UNANSWERED_CHECKS = 2;
 
-export function useYjsSync({ projectId, getAccessToken, ydocRef, setNodes, setEdges, pendingPositions, lastChangeWasRemote }: UseYjsSyncProps) {
+export function useYjsSync({ projectId, getAccessToken, ydocRef, setNodes, setEdges, pendingPositions, flushNudges, lastChangeWasRemote }: UseYjsSyncProps) {
     const [connected, setConnected] = useState(false);
 
     useEffect(() => {
@@ -63,6 +66,11 @@ export function useYjsSync({ projectId, getAccessToken, ydocRef, setNodes, setEd
             if (event.transaction.origin === LOCAL_ORIGIN) return;
 
             const changed = new Map([...event.keysChanged].map(key => [key, nodeMap.get(key)] as const));
+            // A deleted node can come back when someone undoes that. It then has the position of the document here,
+            // so saving the old one afterwards would move it for everyone except us
+            changed.forEach((node, key) => {
+                if (!node) pendingPositions.current.delete(key);
+            });
             const held = new Set([...changed.keys()].filter(key => pendingPositions.current.has(key)));
             setNodes(prev => mergeRemoteNodes(prev, changed, held));
         };
@@ -95,14 +103,8 @@ export function useYjsSync({ projectId, getAccessToken, ydocRef, setNodes, setEd
 
         // Keyboard shortcuts for undo/redo
         const handleKeyDown = (e: KeyboardEvent) => {
-            // Don't intercept undo/redo when user is typing in an input field
-            const target = e.target as HTMLElement;
-            const isInputField = target.tagName === 'INPUT' || 
-                                 target.tagName === 'TEXTAREA' || 
-                                 target.isContentEditable;
-            
-            if (isInputField) return;
-
+            // Typing has its own undo, and an open window should not change the chart behind it
+            if (isTypingTarget(e.target) || isModalOpen()) return;
             if (!e.ctrlKey && !e.metaKey) return;
 
             // Shift and Caps Lock turn the key into an upper case letter
@@ -111,11 +113,13 @@ export function useYjsSync({ projectId, getAccessToken, ydocRef, setNodes, setEd
             // Ctrl+Z or Cmd+Z (undo)
             if (key === 'z' && !e.shiftKey) {
                 e.preventDefault();
+                flushNudges();
                 undoManager.undo();
             } 
             // Ctrl+Shift+Z or Cmd+Shift+Z or Ctrl+Y or Cmd+Y (redo)
             else if (key === 'z' || key === 'y') {
                 e.preventDefault();
+                flushNudges();
                 undoManager.redo();
             }
         };
