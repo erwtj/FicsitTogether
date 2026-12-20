@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
-import { useReactFlow, type Edge, type Node } from "@xyflow/react";
+import { type Edge, type Node } from "@xyflow/react";
 import {getItem, getRecipe } from "ficlib";
-import { computeNodeFactor, totalThroughputForHandle } from "../utils/factoryCalc";
+import { computeNodeFactor, groupEdgesBy, isSloopDataInvalid, totalThroughputForHandle } from "../utils/factoryCalc";
 import {
     type ItemEdgeData,
     type RecipeNodeData,
@@ -37,45 +37,74 @@ function nodeDataFingerprint(nodes: Node[]): string {
     }).join("|");
 }
 
+/** Selecting an edge also creates a new array, but nothing has to be calculated for that */
+function sameGraph(a: Edge<ItemEdgeData>[], b: Edge<ItemEdgeData>[]): boolean {
+    return a === b || (a.length === b.length && a.every((edge, i) => {
+        const other = b[i];
+        return edge === other || (edge.id === other.id && edge.data === other.data
+            && edge.source === other.source && edge.target === other.target
+            && edge.sourceHandle === other.sourceHandle && edge.targetHandle === other.targetHandle);
+    }));
+}
+
+const NO_EDGES: Edge<ItemEdgeData>[] = [];
+
 /**
  * Watches for edge OR relevant node-data changes and pushes computed factors
- * into affected node data using reactFlow.setNodes.
+ * into affected node data using setNodes. Pass the setter of useNodesState, see YjsContext for the reason.
  *
  * The update is one-directional:
  *   (edge change OR node data change) -> setNodes with computed _ fields (local only, NOT written to Yjs)
  * The _ fields do NOT feed back into this hook, so there is no circular loop.
+ *
+ * `onInvalidSloops` is called with the nodes whose Somersloop setup no longer fits. This is checked here and
+ * not in the node component, because nodes outside the view may not be rendered. Leave it out for read-only charts.
  */
 export function useFactorySync(
     edges: Edge<ItemEdgeData>[],
     nodes: Node[],
+    setNodes: React.Dispatch<React.SetStateAction<Node[]>>,
+    onInvalidSloops?: (nodeIds: string[]) => void,
 ) {
-    const reactFlow = useReactFlow();
-
-    const isSyncing = useRef(false);
     const prevEdgesRef = useRef<Edge<ItemEdgeData>[]>([]);
     const prevNodeFingerprintRef = useRef<string>("");
 
     useEffect(() => {
         const fingerprint = nodeDataFingerprint(nodes);
-        const edgesChanged = prevEdgesRef.current !== edges;
+        const edgesChanged = !sameGraph(prevEdgesRef.current, edges);
         const nodesChanged = prevNodeFingerprintRef.current !== fingerprint;
 
+        prevEdgesRef.current = edges;
         if (!edgesChanged && !nodesChanged) return;
 
-        prevEdgesRef.current = edges;
         prevNodeFingerprintRef.current = fingerprint;
 
-        if (isSyncing.current) return;
-        isSyncing.current = true;
+        const incomingByNode = groupEdgesBy(edges, "target");
+        const outgoingByNode = groupEdgesBy(edges, "source");
 
-        reactFlow.setNodes((currentNodes: Node[]) => {
+        if (onInvalidSloops) {
+            const invalid = nodes.filter((node) => {
+                if (node.type !== "recipe-node") return false;
+                const { recipeClassName, sloopData } = node.data as RecipeNodeData;
+                const recipe = getRecipe(recipeClassName);
+                if (!recipe || !sloopData || sloopData.length === 0) return false;
+                const rawFactor = computeNodeFactor(
+                    recipe,
+                    sloopData,
+                    incomingByNode.get(node.id) ?? NO_EDGES,
+                    outgoingByNode.get(node.id) ?? NO_EDGES,
+                    true,
+                );
+                return isSloopDataInvalid(recipe, sloopData, rawFactor);
+            });
+            if (invalid.length > 0) onInvalidSloops(invalid.map((node) => node.id));
+        }
+
+        setNodes((currentNodes: Node[]) => {
             let changed = false;
             const nextNodes = currentNodes.map((node) => {
-                const nodeEdges = edges.filter(
-                    (e) => e.source === node.id || e.target === node.id,
-                );
-                const incomingEdges = nodeEdges.filter((e) => e.target === node.id);
-                const outgoingEdges = nodeEdges.filter((e) => e.source === node.id);
+                const incomingEdges = incomingByNode.get(node.id) ?? NO_EDGES;
+                const outgoingEdges = outgoingByNode.get(node.id) ?? NO_EDGES;
 
                 if (node.type === "item-spawner-node") {
                     const d = node.data as ItemSpawnerNodeData;
@@ -197,10 +226,7 @@ export function useFactorySync(
                 return node;
             });
 
-            isSyncing.current = false;
             return changed ? nextNodes : currentNodes;
         });
-
-        isSyncing.current = false;
-    }, [edges, nodes, reactFlow]);
+    }, [edges, nodes, setNodes, onInvalidSloops]);
 }

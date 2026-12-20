@@ -28,12 +28,22 @@ interface ProjectContext {
     clients: Set<AuthenticatedWebSocket>; // Client's connected to document
     doc: Y.Doc; // YDoc document data for this project (nodes, edges, metadata [name, description])
     awareness: Awareness; // Contains online user info, selections, cursor position
-    saveTimeout?: NodeJS.Timeout;
     nextClientId: number;
-    saveAbortController?: AbortController | undefined; // Abort the current in-flight save so a newer one can take over
+    dirtySince: number | null; // Time of the first change that is not saved yet, null when everything is saved
+    saveTimeout?: NodeJS.Timeout | undefined;
+    saving?: Promise<void> | undefined; // The running save. There is only ever one, so an older save can't overwrite a newer one
+    failedSaves: number; // Failed attempts in a row
 }
 
-const projectContextMap = new Map<string, ProjectContext>(); // projectId -> ProjectContext
+// projectId -> ProjectContext. Holds the promise, so clients that connect while the project is still loading share one document
+// A context stays in here until everything is saved, also after the last client left. Someone who joins in the meantime
+// gets the live document, loading it from the database could return old data
+const projectContextMap = new Map<string, Promise<ProjectContext>>();
+
+const SAVE_DELAY_MS = 2000; // Save once nobody has changed anything for this long
+const SAVE_MAX_WAIT_MS = 10_000; // But don't wait longer than this when people keep editing
+const SAVE_RETRY_MS = 2000; // Doubles with every failed attempt
+const SAVE_MAX_RETRY_MS = 60_000;
 
 const MESSAGE_SYNC = 0;      // Yjs document sync
 const MESSAGE_AWARENESS = 1;  // Awareness updates
@@ -41,40 +51,96 @@ const MESSAGE_SYNC_STEP_1 = 2; // Client sends state vector
 const MESSAGE_SYNC_STEP_2 = 3; // Server sends missing updates
 
 
-async function saveDocument(projectId: string, context: ProjectContext) {
-    // Abort any in-flight save — the new snapshot is always more up to date
-    context.saveAbortController?.abort();
-    const abortController = new AbortController();
-    context.saveAbortController = abortController;
+// Removes edges of which a node is gone. This happens when someone deletes a node while someone else connects or edits
+// one of its edges. Nobody can see such an edge, but it does count in the calculations, and it is never saved
+function removeDanglingEdges(doc: Y.Doc) {
+    // An earlier message is missing. Yjs already applied deletions but not the new values that go with them, so nodes can
+    // seem to be gone until the client sends it again
+    if (doc.store.pendingStructs || doc.store.pendingDs) return;
 
-    if (!context.doc.getMap('nodes') || !context.doc.getMap('edges') || !context.doc.getMap('metadata')) {
-        console.warn(`Project ${projectId} is missing required Yjs maps, skipping save.`);
-        return;
+    const nodeMap = doc.getMap<NodeDTO>('nodes');
+    const edgeMap = doc.getMap<EdgeDTO>('edges');
+
+    const dangling: string[] = [];
+    edgeMap.forEach((edge, id) => {
+        if (!nodeMap.has(edge.source) || !nodeMap.has(edge.target)) dangling.push(id);
+    });
+
+    if (dangling.length > 0) {
+        doc.transact(() => dangling.forEach((id) => edgeMap.delete(id)));
     }
+}
 
-    // Snapshot Yjs state synchronously before any await
-    const nodesJson = context.doc.getMap('nodes').toJSON();
-    const edgesJson = context.doc.getMap('edges').toJSON();
-    const metadataJson = context.doc.getMap('metadata').toJSON();
+async function writeDocument(projectId: string, context: ProjectContext) {
+    // Snapshot Yjs state synchronously before any await. Changes from here on mark the context as dirty again
+    context.dirtySince = null;
+    const nodes = Object.values(context.doc.getMap('nodes').toJSON());
+    const edges = Object.values(context.doc.getMap('edges').toJSON());
+    const metadata = context.doc.getMap('metadata');
 
-    const name = (metadataJson['name'] as string | undefined)?.slice(0, MAX_NAME_LENGTH) || '';
-    const description = (metadataJson['description'] as string | undefined)?.slice(0, MAX_DESCRIPTION_LENGTH) || '';
-    const jsonData = sanitizeChart({ nodes: Object.values(nodesJson), edges: Object.values(edgesJson) });
+    // PostgreSQL can't store null characters, they would make every save fail
+    const text = (key: string, maxLength: number) => String(metadata.get(key) ?? '').replace(/\0/g, '').slice(0, maxLength);
 
     try {
-        await Promise.all([
-            projectRepository.updateProjectChart(projectId, jsonData),
-            projectRepository.updateProject(projectId, name, description),
-        ]);
-
-        if (abortController.signal.aborted) return; // A newer save already took over
-        context.saveAbortController = undefined;
-    } catch (error) {
-        if (!abortController.signal.aborted) {
-            console.error(`Error saving project ${projectId}:`, error);
+        const chart = sanitizeChart({ nodes, edges });
+        if (chart.nodes.length !== nodes.length || chart.edges.length !== edges.length) {
+            console.warn(`Project ${projectId}: ${nodes.length - chart.nodes.length} nodes and ${edges.length - chart.edges.length} edges are invalid and were not saved.`);
         }
-        // If aborted, silently discard, the newer save will persist the correct data
+
+        await projectRepository.updateProject(projectId, text('name', MAX_NAME_LENGTH), text('description', MAX_DESCRIPTION_LENGTH), chart);
+        context.failedSaves = 0;
+    } catch (error) {
+        context.dirtySince ??= Date.now();
+        context.failedSaves++;
+        console.error(`Error saving project ${projectId}, will try again:`, error);
     }
+}
+
+function scheduleSave(projectId: string, context: ProjectContext) {
+    if (context.dirtySince === null || context.saving) return; // A running save schedules the next one when it is done
+
+    let delay = Math.max(0, Math.min(SAVE_DELAY_MS, context.dirtySince + SAVE_MAX_WAIT_MS - Date.now()));
+    if (context.clients.size === 0) delay = 0; // Nothing to wait for
+    if (context.failedSaves > 0) delay = Math.min(SAVE_RETRY_MS * 2 ** (context.failedSaves - 1), SAVE_MAX_RETRY_MS);
+
+    clearTimeout(context.saveTimeout);
+    context.saveTimeout = setTimeout(() => void saveDocument(projectId, context), delay);
+}
+
+function saveDocument(projectId: string, context: ProjectContext): Promise<void> {
+    clearTimeout(context.saveTimeout);
+
+    context.saving ??= writeDocument(projectId, context).finally(() => {
+        context.saving = undefined;
+        scheduleSave(projectId, context);
+        closeContextIfUnused(projectId, context);
+    });
+    return context.saving;
+}
+
+function closeContextIfUnused(projectId: string, context: ProjectContext) {
+    if (context.clients.size > 0 || context.saving || context.dirtySince !== null) return;
+
+    projectContextMap.delete(projectId);
+    // Also stops the Awareness timer, which would keep the doc in memory forever
+    context.doc.destroy();
+}
+
+/** Disconnects everyone and saves what is not saved yet. Call this before the process stops */
+export async function closeAllProjects() {
+    await Promise.all([...projectContextMap].map(async ([projectId, promise]) => {
+        const context = await promise.catch(() => null);
+        if (!context) return;
+
+        // Shows the connection warning in the editor, so nobody keeps working on a project that is no longer saved
+        context.clients.forEach((client) => client.close(1012, 'Server is restarting.'));
+
+        await context.saving;
+        while (context.dirtySince !== null) {
+            await saveDocument(projectId, context);
+            if (context.failedSaves > 0) await new Promise((resolve) => setTimeout(resolve, 500));
+        }
+    }));
 }
 
 async function loadDocument(projectId: string): Promise<Y.Doc> {
@@ -101,27 +167,76 @@ async function loadDocument(projectId: string): Promise<Y.Doc> {
     return ydoc;
 }
 
-async function createContext(projectId: string) {
-    if (projectContextMap.has(projectId)) {
-        return projectContextMap.get(projectId)!;
-    }
-
+async function createContext(projectId: string): Promise<ProjectContext> {
     const doc = await loadDocument(projectId);
-    const context = {
+    const context: ProjectContext = {
         clients: new Set<AuthenticatedWebSocket>(),
         doc: doc,
         awareness: new Awareness(doc),
         nextClientId: 1,
-    } as ProjectContext;
+        dirtySince: null,
+        failedSaves: 0,
+    };
 
-    projectContextMap.set(projectId, context);
+    // Only fires when an update contains something new, so a client repeating known data is not relayed
+    doc.on('update', (update: Uint8Array, origin: unknown) => {
+        const message = new Uint8Array([MESSAGE_SYNC, ...update]);
+        context.clients.forEach((client) => {
+            if (client !== origin && client.readyState === WebSocket.OPEN) {
+                client.send(message);
+            }
+        });
+
+        context.dirtySince ??= Date.now();
+        scheduleSave(projectId, context);
+    });
+
     return context;
+}
+
+async function joinContext(ws: AuthenticatedWebSocket): Promise<ProjectContext> {
+    const projectId = ws.projectId;
+
+    while (true) {
+        let promise = projectContextMap.get(projectId);
+        if (!promise) {
+            promise = createContext(projectId);
+            projectContextMap.set(projectId, promise);
+        }
+
+        try {
+            const context = await promise;
+            // The last client may have left while we were waiting, in that case the context is already torn down
+            if (projectContextMap.get(projectId) !== promise) continue;
+
+            ws.clientId = context.nextClientId++;
+            context.clients.add(ws);
+            return context;
+        } catch (error) {
+            // Let the next client try again
+            if (projectContextMap.get(projectId) === promise) projectContextMap.delete(projectId);
+            throw error;
+        }
+    }
+}
+
+function leaveContext(ws: AuthenticatedWebSocket, context: ProjectContext) {
+    if (!context.clients.delete(ws)) return; // Already left
+    removeAwarenessStates(context.awareness, [ws.clientId], null);
+
+    if (context.clients.size > 0) return;
+
+    if (context.dirtySince !== null) void saveDocument(ws.projectId, context);
+    closeContextIfUnused(ws.projectId, context);
 }
 
 export function setupWebSocketServer(server: Server) {
     const wss = new WebSocketServer({ noServer: true });
 
     server.on('upgrade', async (request, socket, head) => {
+        // Without a listener, a connection that breaks during the checks below would take down the server
+        socket.on('error', () => socket.destroy());
+
         try {
             const projectId = request?.url?.slice(1);
             if (!projectId) {
@@ -193,7 +308,7 @@ export function setupWebSocketServer(server: Server) {
         let isReady = false; // Flag to track if context is initialized
         const pendingMessages: Buffer[] = []; // Queue messages received before context is ready
         
-        const processMessage = (data: Buffer) => {
+        const handleMessage = (data: Buffer) => {
             if (!context) return; // Safety check, should never happen when isReady is true
             
             const message = new Uint8Array(data);
@@ -215,18 +330,9 @@ export function setupWebSocketServer(server: Server) {
                 ws.send(syncRequestMessage);
 
             } else if (messageType === MESSAGE_SYNC) {
-                Y.applyUpdate(context.doc, content);
-
-                context.clients.forEach((client) => {
-                    if (client !== ws && client.readyState === WebSocket.OPEN) {
-                        client.send(data);
-                    }
-                });
-
-                if (context.saveTimeout) clearTimeout(context.saveTimeout);
-                context.saveTimeout = setTimeout(() => {
-                    saveDocument(ws.projectId, context!);
-                }, 2000);
+                // Relaying and saving happens in the doc's update listener, see createContext
+                Y.applyUpdate(context.doc, content, ws);
+                removeDanglingEdges(context.doc);
 
             } else if (messageType === MESSAGE_AWARENESS) {
                 applyAwarenessUpdate(context.awareness, content, ws.clientId);
@@ -239,6 +345,26 @@ export function setupWebSocketServer(server: Server) {
             }
         };
         
+        const processMessage = (data: Buffer) => {
+            try {
+                handleMessage(data);
+            } catch (error) {
+                // Yjs throws on malformed data. Uncaught, that would take down the server for everyone
+                console.warn(`Invalid message from client ${ws.clientId} in project ${ws.projectId}:`, error);
+                ws.close(1007, 'Invalid message.');
+            }
+        };
+
+        // For example a malformed frame. Without a listener this would take down the server, 'close' follows by itself
+        ws.on('error', (error) => {
+            console.warn(`WebSocket error from client ${ws.clientId} in project ${ws.projectId}:`, error.message);
+        });
+
+        // Also registered before loading, so a client that leaves during the load does not stay in the context
+        ws.on('close', () => {
+            if (context) leaveContext(ws, context);
+        });
+
         // Set up message handler immediately to capture any messages that arrive
         // while we're waiting for createContext to complete
         ws.on('message', (data) => {
@@ -257,9 +383,11 @@ export function setupWebSocketServer(server: Server) {
 
         // Initialize context
         try {
-            context = await createContext(ws.projectId);
-            ws.clientId = context.nextClientId++;
-            context.clients.add(ws);
+            context = await joinContext(ws);
+            if (ws.readyState !== WebSocket.OPEN) {
+                leaveContext(ws, context);
+                return;
+            }
 
             // Send awareness state to new client
             const awarenessUpdate = encodeAwarenessUpdate(
@@ -300,24 +428,7 @@ export function setupWebSocketServer(server: Server) {
             }
         }, 30000);
 
-        ws.on('close', async () => {
-            clearInterval(interval);
-            
-            // If context was never initialized, nothing to clean up
-            if (!isReady) return;
-
-            context.clients.delete(ws);
-            removeAwarenessStates(context.awareness, [ws.clientId], null);
-
-            if (context.clients.size === 0) {
-                // Cancel any pending debounced save and do a final save now
-                if (context.saveTimeout) clearTimeout(context.saveTimeout);
-                // Remove from map immediately so no new clients create a stale context,
-                // but await the save before fully tearing down so it completes cleanly
-                projectContextMap.delete(ws.projectId);
-                await saveDocument(ws.projectId, context);
-            }
-        });
+        ws.on('close', () => clearInterval(interval));
     });
 
     return wss;

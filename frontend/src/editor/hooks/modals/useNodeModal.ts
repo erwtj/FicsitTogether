@@ -1,6 +1,6 @@
 ﻿import { useCallback, useRef, useState } from "react";
 import * as Y from "yjs";
-import { useReactFlow } from "@xyflow/react";
+import { useReactFlow, useStoreApi, type Edge, type Node } from "@xyflow/react";
 import { getRecipe } from "ficlib";
 import { type AppNode } from "../../types.ts";
 import { getItemIndexFromHandleId } from "../../utils/idUtils.ts";
@@ -15,9 +15,14 @@ import type { RecipeModalProps } from "../../components/modals/RecipeModal.tsx";
  *  - Double-click on the canvas (plain node spawn)
  *  - Drag-to-empty-canvas from a handle (spawn + auto-connect)
  */
-export function useNodeModal(ydocRef: React.RefObject<Y.Doc | null>) {
+export function useNodeModal(
+    ydocRef: React.RefObject<Y.Doc | null>,
+    setNodes: React.Dispatch<React.SetStateAction<Node[]>>,
+    setEdges: React.Dispatch<React.SetStateAction<Edge[]>>,
+) {
     const reactFlow = useReactFlow();
-    const { spawnNode } = useNodeSpawner(ydocRef);
+    const store = useStoreApi();
+    const { spawnNode } = useNodeSpawner(ydocRef, setNodes, setEdges);
 
     const [show, setShow] = useState(false);
     const [requiredInput, setRequiredInput] = useState<string | null>(null);
@@ -72,10 +77,9 @@ export function useNodeModal(ydocRef: React.RefObject<Y.Doc | null>) {
             const target = event.target as HTMLElement;
             if (!target.classList.contains("react-flow__pane")) return;
 
-            const bounds = event.currentTarget.getBoundingClientRect();
             pendingPositionRef.current = reactFlow.screenToFlowPosition({
-                x: event.clientX - bounds.left,
-                y: event.clientY - bounds.top,
+                x: event.clientX,
+                y: event.clientY,
             });
             pendingConnectionRef.current = null;
             setRequiredInput(null);
@@ -91,16 +95,20 @@ export function useNodeModal(ydocRef: React.RefObject<Y.Doc | null>) {
             setShow(false);
             if (type === "none" || className === null) return;
 
-            const nodeTypeOffset = type === "recipe" ? 150 : 120;
+            const nodeTypeOffset = type === "recipe" ? 160 : 120; // Multiples of the default grid
             const base = pendingPositionRef.current;
             const pending = pendingConnectionRef.current;
 
             const y = pending?.handleType === "target" ? base.y - nodeTypeOffset : base.y;
 
+            store.setState({
+                nodesSelectionActive: false,
+                fitViewQueued: false, // Still waiting in an empty project, it would move the view to the first node
+            });
             spawnNode(type, className, { x: base.x, y }, pending);
             pendingConnectionRef.current = null;
         },
-        [spawnNode],
+        [spawnNode, store],
     );
 
     return {

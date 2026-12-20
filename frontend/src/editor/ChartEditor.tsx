@@ -1,35 +1,51 @@
-import {useCallback, useMemo, useRef } from "react";
+import {useCallback, useEffect, useMemo, useRef } from "react";
 import * as Y from "yjs";
-import { Background, BackgroundVariant, MiniMap, Panel, ReactFlow } from "@xyflow/react";
+import { Background, BackgroundVariant, Panel, ReactFlow, useEdgesState, useNodesState } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import "./ChartEditor.css";
 
 import { useAuth0Context } from "../auth/useAuth0Context.ts";
 import { YjsContext } from "./context/YjsContext.tsx";
+import { ManySelectedContext } from "./context/ManySelectedContext.ts";
+import { CanvasMiniMap } from "./components/CanvasMiniMap.tsx";
 import { nodeTypes } from "./nodes";
 import { edgeTypes } from "./edges";
+import { DetourEdges } from "./edges/DetourEdges.tsx";
 import { nodeColor, type ItemEdgeData } from "./types.ts";
 import RecipeModal from "./components/modals/RecipeModal.tsx";
 
 import { useNodeEdgeHandlers } from "./hooks/useNodeEdgeHandlers.ts";
+import { useSelectionControls } from "./hooks/useSelectionControls.ts";
 import { useConnectionValidation } from "./hooks/useConnectionValidation.ts";
 import { useFactorySync } from "./hooks/useFactorySync.ts";
+import { useSloopReset } from "./hooks/useSloopReset.ts";
 import { useYjsSync } from "./hooks/useYjsSync.ts";
 import { useNodeModal } from "./hooks/modals/useNodeModal.ts";
-import type { Edge, EdgeChange, NodeChange } from "@xyflow/react";
+import type { Edge, EdgeChange, Node, NodeChange } from "@xyflow/react";
 import {OverviewSidePanel} from "./components/panels/OverviewSidePanel.tsx";
 import { Toast } from "react-bootstrap";
 import {useSloopModal} from "./hooks/modals/useSloopModal.ts";
 import {SloopModal} from "./components/modals/SloopModal.tsx";
 import {useClientSettings} from "../hooks/useClientSettings.ts";
+import {clampSnapSize} from "../utils/throughputUtil.ts";
+import {isModalOpen} from "../utils/keyboardUtil.ts";
+import {fitViewOptions, minZoomFor} from "./utils/viewport.ts";
 import { Trash } from "react-bootstrap-icons";
 
 // Static constants to prevent recreation on every render
 const reactFlowStyle = { outline: "none" };
-const panelStyle = { placeContent: "center" as const };
+// Only the button itself, the rest of the strip along the edge belongs to the canvas
+const panelStyle = { placeContent: "center" as const, pointerEvents: "none" as const };
+const nodeOrigin: [number, number] = [0.5, 0];
 const defaultEdgeOptions = { style: { strokeWidth: 1.75 } };
 const deleteKeyCodes: string[] = ['Backspace', 'Delete'];
-const multiSelectionKeyCodes: string[] = ['Shift', 'Control'];
+const multiSelectionKeyCodes: string[] = ['Shift', 'Control', 'Meta'];
+// In pixels. Below this it is a click, above it a drag. By default a node ignores a click when the mouse moves one pixel
+const CLICK_DISTANCE = 3;
+const MANY_SELECTED_FROM = 25;
+// From this size on, only elements inside the view are rendered. Smaller charts are fast enough without it,
+// and then panning doesn't have to mount anything
+const RENDER_VISIBLE_ONLY_FROM = 150;
 const chartEditorContainerStyle = {
     width: "100%",
     height: "100dvh",
@@ -37,6 +53,13 @@ const chartEditorContainerStyle = {
     overflow: "hidden",
     overscrollBehavior: "none" as const,
 };
+
+// React Flow only checks the focused element, and after removing a focused button in a window nothing has focus
+const canDelete = async () => !isModalOpen();
+
+function countSelected(elements: { selected?: boolean }[]): number {
+    return elements.reduce((count, element) => element.selected ? count + 1 : count, 0);
+}
 
 interface ChartEditorProps {
     projectId: string;
@@ -46,38 +69,55 @@ function ChartEditorInner({ projectId }: ChartEditorProps) {
     const auth = useAuth0Context();
     const ydocRef = useRef<Y.Doc | null>(null);
 
-    const getAccessToken = useCallback(async () => {
-        return auth?.getAccessTokenSilently() ?? null;
+    // Must stay the same function: useYjsSync reconnects with an empty document when it changes,
+    // and the auth object is replaced every time the login is refreshed
+    const authRef = useRef(auth);
+    useEffect(() => {
+        authRef.current = auth;
     }, [auth]);
+    const getAccessToken = useCallback(async () => {
+        return authRef.current?.getAccessTokenSilently() ?? null;
+    }, []);
 
     const {clientSettings} = useClientSettings();
 
+    const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
+    const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
+    const yjsContext = useMemo(() => ({ ydocRef, setNodes, setEdges }), [setNodes, setEdges]);
+
     // Add node modal stuff (spawn, auto-connect logic, etc.)
     const { show, requiredInput, requiredOutput, onDropOnCanvas, onCanvasDoubleClick, onModalSubmit } =
-        useNodeModal(ydocRef);
+        useNodeModal(ydocRef, setNodes, setEdges);
 
     // Add sloop modal
     const { show: showSloop, details: sloopDetails, onModalSubmit: onSloopModalSubmit } = useSloopModal();
 
-    // Manage node, edge state and handlers + send to useFactorySync and useYjsSync
-    const { nodes, setNodes, edges, setEdges, onNodesChangeInternal, onEdgesChangeInternal, onConnect, onConnectStart, onConnectEnd } =
-        useNodeEdgeHandlers(ydocRef, onDropOnCanvas);
+    // Handles node and edge changes + sends them to the doc
+    const { onNodesChangeInternal, onNodeDragStart, pendingPositions, flushNudges, onEdgesChangeInternal, onConnect, onConnectStart, onConnectEnd } =
+        useNodeEdgeHandlers(ydocRef, onDropOnCanvas, setNodes, setEdges, onNodesChange, onEdgesChange);
+
+    const { onNodeClick, onClickCapture, onPointerDownCapture } = useSelectionControls(onNodesChangeInternal);
+    const manySelected = countSelected(nodes) >= MANY_SELECTED_FROM || countSelected(edges) >= MANY_SELECTED_FROM;
 
     // Calculates stuff that can be inferred from edge and node states
     // (e.g. building count and overused outputs)
     // Pushes it into node data for easy access by nodes so not every node has to calculate it all over again which is laggy as hell
     // So anything that can be derived from just the graph structure and edge throughput should go in this hook to minimize expensive calculations and re-renders in nodes
-    useFactorySync(edges as Edge<ItemEdgeData>[], nodes);
+    const lastChangeWasRemote = useRef(false);
+    const resetSloops = useSloopReset(ydocRef, setNodes, lastChangeWasRemote);
+    useFactorySync(edges as Edge<ItemEdgeData>[], nodes, setNodes, resetSloops);
 
     // Sync document using Yjs
-    const {connected} = useYjsSync({ projectId, getAccessToken, setNodes, setEdges, ydocRef });
+    const {connected} = useYjsSync({ projectId, getAccessToken, setNodes, setEdges, ydocRef, pendingPositions, flushNudges, lastChangeWasRemote });
 
     // Connection validation
     const { isValidConnection } = useConnectionValidation();
 
+    const onlyRenderVisible = nodes.length >= RENDER_VISIBLE_ONLY_FROM;
+
     // Memoize snap grid to prevent array recreation
     const snapGrid = useMemo(
-        () => [clientSettings.snapSize, clientSettings.snapSize] as [number, number],
+        () => [clampSnapSize(clientSettings.snapSize), clampSnapSize(clientSettings.snapSize)] as [number, number],
         [clientSettings.snapSize]
     );
 
@@ -86,26 +126,6 @@ function ChartEditorInner({ projectId }: ChartEditorProps) {
         () => clientSettings.minimapColors ? nodeColor : undefined,
         [clientSettings.minimapColors]
     );
-
-    const handleKeyDownCapture = useCallback((event: React.KeyboardEvent) => {
-        // Ignore text inputs
-        if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
-
-        if (event.key === "a" && (event.ctrlKey || event.metaKey)) {
-            event.preventDefault();
-            const selectChanges: NodeChange[] = [];
-
-            for (const node of nodes) {
-                selectChanges.push({
-                    type: "select",
-                    selected: true,
-                    id: node.id
-                });
-            }
-
-            onNodesChangeInternal(selectChanges);
-        }
-    }, [nodes, onNodesChangeInternal]);
 
     const handleDeleteControlClick = useCallback(() => {
         const removeNodeChanges: NodeChange[] = [];
@@ -137,7 +157,8 @@ function ChartEditorInner({ projectId }: ChartEditorProps) {
     }, [edges, nodes, onEdgesChangeInternal, onNodesChangeInternal]);
 
     return (
-        <YjsContext.Provider value={ydocRef}>
+        <YjsContext.Provider value={yjsContext}>
+        <ManySelectedContext.Provider value={manySelected}>
             <div style={chartEditorContainerStyle}>
                 <ReactFlow
                     style={reactFlowStyle}
@@ -148,6 +169,13 @@ function ChartEditorInner({ projectId }: ChartEditorProps) {
                     edgeTypes={edgeTypes}
                     defaultEdgeOptions={defaultEdgeOptions}
                     onNodesChange={onNodesChangeInternal}
+                    onNodeDragStart={onNodeDragStart}
+                    onNodeClick={onNodeClick}
+                    nodeClickDistance={CLICK_DISTANCE}
+                    nodeDragThreshold={CLICK_DISTANCE}
+                    onClickCapture={onClickCapture}
+                    onPointerDownCapture={onPointerDownCapture}
+                    onBeforeDelete={canDelete}
                     onEdgesChange={onEdgesChangeInternal}
                     onConnect={onConnect}
                     onConnectStart={onConnectStart}
@@ -155,16 +183,20 @@ function ChartEditorInner({ projectId }: ChartEditorProps) {
                     isValidConnection={isValidConnection}
                     onDoubleClickCapture={onCanvasDoubleClick}
                     zoomOnDoubleClick={false}
-                    nodeOrigin={[0.5, 0.0]}
+                    nodeOrigin={nodeOrigin}
+                    minZoom={minZoomFor(nodes.length)}
+                    connectionRadius={30}
                     deleteKeyCode={deleteKeyCodes}
                     multiSelectionKeyCode={multiSelectionKeyCodes}
-                    onKeyDownCapture={handleKeyDownCapture}
                     fitView
+                    fitViewOptions={fitViewOptions}
+                    onlyRenderVisibleElements={onlyRenderVisible}
                     snapToGrid={clientSettings.snappingEnabled}
                     snapGrid={snapGrid}
                 >
+                    {onlyRenderVisible && <DetourEdges edges={edges as Edge<ItemEdgeData>[]}/>}
                     <Background variant={BackgroundVariant.Cross} className="bg" color="#413D46" gap={40} />
-                    {clientSettings.minimapEnabled && <MiniMap className="bg-body" position="top-right" nodeColor={nodeColorMemo} />}
+                    {clientSettings.minimapEnabled && <CanvasMiniMap className="bg-body" nodeColor={nodeColorMemo} />}
                     <Panel position={"top-left"} className={"h-100"} style={panelStyle}>
                         <OverviewSidePanel projectId={projectId}/>
                     </Panel>
@@ -204,13 +236,17 @@ function ChartEditorInner({ projectId }: ChartEditorProps) {
                     RequiredInput={requiredInput}
                     RequiredOutput={requiredOutput}
                 />
-                <SloopModal
-                    key={`${showSloop}-${sloopDetails?.nodeId}`}
-                    show={showSloop}
-                    nodeId={sloopDetails?.nodeId ?? ""}
-                    onModalClose={onSloopModalSubmit}
-                />
+                {/* Only mounted while open, it re-renders on every node change */}
+                {showSloop && sloopDetails && (
+                    <SloopModal
+                        key={sloopDetails.nodeId}
+                        show
+                        nodeId={sloopDetails.nodeId}
+                        onModalClose={onSloopModalSubmit}
+                    />
+                )}
             </div>
+        </ManySelectedContext.Provider>
         </YjsContext.Provider>
     );
 }

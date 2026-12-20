@@ -2,6 +2,7 @@
 import { type NodeProps, Position } from "@xyflow/react";
 import { Card } from "react-bootstrap";
 import { getRecipe, getItem, getBuilding } from "ficlib";
+import { sameIdAndData } from "../utils/nodeProps.ts";
 import { ItemHandle } from "../handles/ItemHandle";
 import { roundTo3Decimals, isItemSolid } from "../../utils/throughputUtil.ts";
 import { type PowerNodeType } from "../types";
@@ -73,4 +74,4 @@ export const PowerNode = memo(function PowerNode({ id, data }: NodeProps<PowerNo
             </Card>
         </div>
     );
-});
+}, sameIdAndData);

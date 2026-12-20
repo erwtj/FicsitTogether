@@ -5,7 +5,8 @@
 
 .fluid-edge {
     stroke-dasharray: 6 6;
-    animation: fluid-flow 0.5s linear infinite;
+    /* Moving dashes means repainting, so do it 12 times per second instead of on every frame */
+    animation: fluid-flow 0.5s steps(6) infinite;
 }
 
 .num-input {

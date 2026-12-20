@@ -5,6 +5,12 @@ const { Pool } = pg;
 
 export const pool = new Pool({ connectionString: config.databaseUrl });
 
+// Idle connections report here when the database restarts. Without a listener that would take down the server,
+// together with everything that is not saved yet. The pool opens new connections by itself
+pool.on('error', (error) => {
+    console.error('Idle database connection failed:', error.message);
+});
+
 export async function initDatabase() {
     await pool.query(`
         CREATE TABLE IF NOT EXISTS users

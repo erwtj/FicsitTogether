@@ -1,11 +1,11 @@
 import { type Edge, type Node } from "@xyflow/react";
 import { getRecipe } from "ficlib";
-import { computeNodeFactor } from "./factoryCalc";
+import { computeNodeFactor, groupEdgesBy } from "./factoryCalc";
 import { getItemIndexFromHandleId } from "./idUtils";
 import {
     type AppNode,
     type ItemEdgeData,
-    type RecipeNodeData,
+    type RecipeNodeType,
 } from "../types";
 
 type GraphPatchSet = {
@@ -20,18 +20,18 @@ type AllocationTarget = {
 
 type MutableGraph = {
     nodesById: Map<string, AppNode>;
-    edgesById: Map<string, Edge<ItemEdgeData>>;
+    incomingByNode: Map<string, Edge<ItemEdgeData>[]>;
+    outgoingByNode: Map<string, Edge<ItemEdgeData>[]>;
     originalThroughputs: Map<string, number>;
     edgeThroughputs: Map<string, number>;
     nodePatches: Record<string, Record<string, unknown>>;
     edgePatches: Record<string, Partial<ItemEdgeData>>;
 };
 
-function sumEdgeThroughput(
-    edges: Edge<ItemEdgeData>[],
-    edgeThroughputs: Map<string, number>,
-): number {
-    return edges.reduce((sum, edge) => sum + (edgeThroughputs.get(edge.id) ?? edge.data?.throughput ?? 0), 0);
+const NO_EDGES: Edge<ItemEdgeData>[] = [];
+
+function sumEdgeThroughput(graph: MutableGraph, edges: Edge<ItemEdgeData>[]): number {
+    return edges.reduce((sum, edge) => sum + (graph.edgeThroughputs.get(edge.id) ?? 0), 0);
 }
 
 function distributeTotal(
@@ -61,10 +61,15 @@ function distributeTotal(
     return nextValues;
 }
 
-function getOriginalThroughput(graph: MutableGraph, edgeId: string): number {
-    const edge = graph.edgesById.get(edgeId);
-    if (!edge) return 0;
-    return graph.originalThroughputs.get(edgeId) ?? edge.data?.throughput ?? 0;
+function distributeOverEdges(graph: MutableGraph, edges: Edge<ItemEdgeData>[], total: number) {
+    const distribution = distributeTotal(
+        edges.map((edge) => ({
+            edgeId: edge.id,
+            currentThroughput: graph.originalThroughputs.get(edge.id) ?? 0,
+        })),
+        total,
+    );
+    for (const [edgeId, throughput] of distribution) setEdgeThroughput(graph, edgeId, throughput);
 }
 
 function setEdgeThroughput(graph: MutableGraph, edgeId: string, throughput: number) {
@@ -72,160 +77,138 @@ function setEdgeThroughput(graph: MutableGraph, edgeId: string, throughput: numb
     graph.edgePatches[edgeId] = { ...(graph.edgePatches[edgeId] ?? {}), throughput };
 }
 
-function setNodePatch(graph: MutableGraph, nodeId: string, patch: Record<string, unknown>) {
-    graph.nodePatches[nodeId] = { ...(graph.nodePatches[nodeId] ?? {}), ...patch };
-}
+/**
+ * All nodes that feed `startId`, ordered so that a node comes after every node it delivers to (loops excepted).
+ * By the time a node is handled its total demand is known, so each node only has to be handled once.
+ * Following every path separately instead doubles the work at each split that merges again.
+ */
+function getUpstreamOrder(graph: MutableGraph, startId: string): string[] {
+    const visited = new Set([startId]);
+    const postOrder: string[] = [];
+    const stack = [{ nodeId: startId, next: 0 }];
 
-function getNodeOutgoingEdges(graph: MutableGraph, nodeId: string): Edge<ItemEdgeData>[] {
-    return [...graph.edgesById.values()].filter((edge) => edge.source === nodeId);
-}
+    while (stack.length > 0) {
+        const top = stack[stack.length - 1];
+        const incoming = graph.incomingByNode.get(top.nodeId) ?? NO_EDGES;
 
-function getNodeIncomingEdges(graph: MutableGraph, nodeId: string): Edge<ItemEdgeData>[] {
-    return [...graph.edgesById.values()].filter((edge) => edge.target === nodeId);
-}
-
-function propagateFromEdge(
-    graph: MutableGraph,
-    edgeId: string,
-    desiredThroughput: number,
-    visitingNodes: Set<string>,
-): boolean {
-    const edge = graph.edgesById.get(edgeId);
-    if (!edge) return false;
-
-    setEdgeThroughput(graph, edgeId, desiredThroughput);
-
-    const sourceNode = graph.nodesById.get(edge.source);
-    if (!sourceNode) return false;
-
-    if (sourceNode.type === "item-spawner-node") {
-        const outgoingEdges = getNodeOutgoingEdges(graph, sourceNode.id);
-        const totalOutgoing = sumEdgeThroughput(outgoingEdges, graph.edgeThroughputs);
-        setNodePatch(graph, sourceNode.id, { outputAmount: totalOutgoing });
-        return true;
-    }
-
-    if (sourceNode.type !== "recipe-node") {
-        return false;
-    }
-
-    if (visitingNodes.has(sourceNode.id)) {
-        return true;
-    }
-
-    visitingNodes.add(sourceNode.id);
-
-    const recipeData = sourceNode.data as RecipeNodeData;
-    const recipe = getRecipe(recipeData.recipeClassName);
-    if (!recipe) {
-        visitingNodes.delete(sourceNode.id);
-        return false;
-    }
-
-    const incomingEdges = getNodeIncomingEdges(graph, sourceNode.id);
-    const outgoingEdges = getNodeOutgoingEdges(graph, sourceNode.id);
-    const currentFactor = computeNodeFactor(recipe, recipeData.sloopData, incomingEdges, outgoingEdges);
-    const craftsPerMinute = 60 / recipe.duration;
-    const editedHandleId = edge.sourceHandle ?? "";
-    const editedHandleIndex = getItemIndexFromHandleId(editedHandleId);
-    const editedOutput = recipe.output[editedHandleIndex];
-
-    if (!editedOutput) {
-        visitingNodes.delete(sourceNode.id);
-        return false;
-    }
-
-    const editedHandleEdges = outgoingEdges.filter((outgoingEdge) => outgoingEdge.sourceHandle === editedHandleId);
-    const desiredEditedHandleTotal = sumEdgeThroughput(editedHandleEdges, graph.edgeThroughputs);
-    const outputRateAtOne = editedOutput.amount * craftsPerMinute;
-    const desiredOutputFactor = outputRateAtOne > 0 ? desiredEditedHandleTotal / outputRateAtOne : 0;
-    const factorScale = currentFactor.outputFactor > 0 ? desiredOutputFactor / currentFactor.outputFactor : 1;
-    const desiredInputFactor = currentFactor.outputFactor > 0
-        ? currentFactor.inputFactor * factorScale
-        : desiredOutputFactor;
-
-    for (let outputIndex = 0; outputIndex < recipe.output.length; outputIndex++) {
-        const outputHandleId = `${sourceNode.id}-output-handle-${outputIndex}`;
-        const handleEdges = outgoingEdges.filter((outgoingEdge) => outgoingEdge.sourceHandle === outputHandleId);
-        if (handleEdges.length === 0) continue;
-
-        const output = recipe.output[outputIndex];
-        const targetHandleTotal = output.amount * craftsPerMinute * desiredOutputFactor;
-
-        if (outputHandleId === editedHandleId) {
-            const remainingEdges = handleEdges
-                .filter((handleEdge) => handleEdge.id !== edgeId)
-                .map((handleEdge) => ({
-                    edgeId: handleEdge.id,
-                    currentThroughput: getOriginalThroughput(graph, handleEdge.id),
-                }));
-            const remainingTotal = Math.max(0, targetHandleTotal - desiredThroughput);
-            const remainingDistribution = distributeTotal(remainingEdges, remainingTotal);
-            for (const [remainingEdgeId, throughput] of remainingDistribution.entries()) {
-                setEdgeThroughput(graph, remainingEdgeId, throughput);
-            }
+        if (top.next >= incoming.length) {
+            postOrder.push(top.nodeId);
+            stack.pop();
             continue;
         }
 
-        const distribution = distributeTotal(
-            handleEdges.map((handleEdge) => ({
-                edgeId: handleEdge.id,
-                currentThroughput: getOriginalThroughput(graph, handleEdge.id),
-            })),
-            targetHandleTotal,
-        );
-
-        for (const [outputEdgeId, throughput] of distribution.entries()) {
-            setEdgeThroughput(graph, outputEdgeId, throughput);
-        }
+        const { source } = incoming[top.next++];
+        if (visited.has(source)) continue;
+        visited.add(source);
+        stack.push({ nodeId: source, next: 0 });
     }
 
-    for (let inputIndex = 0; inputIndex < recipe.input.length; inputIndex++) {
-        const inputHandleId = `${sourceNode.id}-input-handle-${inputIndex}`;
-        const handleEdges = incomingEdges.filter((incomingEdge) => incomingEdge.targetHandle === inputHandleId);
-        if (handleEdges.length === 0) continue;
+    return postOrder.reverse();
+}
 
-        const input = recipe.input[inputIndex];
-        const targetInputTotal = input.amount * craftsPerMinute * desiredInputFactor;
-        const distribution = distributeTotal(
-            handleEdges.map((handleEdge) => ({
-                edgeId: handleEdge.id,
-                currentThroughput: getOriginalThroughput(graph, handleEdge.id),
-            })),
-            targetInputTotal,
-        );
+/**
+ * Scales one recipe node to the demand on its outputs and passes the resulting demand on to its inputs.
+ * `demanded` holds the edges whose throughput was set by the node they deliver to.
+ */
+function updateRecipeNode(graph: MutableGraph, node: RecipeNodeType, demanded: Set<string>, handled: Set<string>): boolean {
+    const recipe = getRecipe(node.data.recipeClassName);
+    if (!recipe) return false;
 
-        for (const [inputEdgeId, throughput] of distribution.entries()) {
-            if (!propagateFromEdge(graph, inputEdgeId, throughput, visitingNodes)) {
-                visitingNodes.delete(sourceNode.id);
-                return false;
-            }
-        }
+    const incomingEdges = graph.incomingByNode.get(node.id) ?? NO_EDGES;
+    const outgoingEdges = graph.outgoingByNode.get(node.id) ?? NO_EDGES;
+    const craftsPerMinute = 60 / recipe.duration;
+
+    const demandedHandles = new Set<string>();
+    let desiredOutputFactor = 0;
+    for (const { id, sourceHandle } of outgoingEdges) {
+        if (!demanded.has(id) || !sourceHandle || demandedHandles.has(sourceHandle)) continue;
+        demandedHandles.add(sourceHandle);
+
+        const output = recipe.output[getItemIndexFromHandleId(sourceHandle)];
+        if (!output) return false;
+
+        const total = sumEdgeThroughput(graph, outgoingEdges.filter((edge) => edge.sourceHandle === sourceHandle));
+        // When several outputs are in demand, run fast enough for all of them
+        desiredOutputFactor = Math.max(desiredOutputFactor, total / (output.amount * craftsPerMinute));
     }
+    if (demandedHandles.size === 0) return true;
 
-    visitingNodes.delete(sourceNode.id);
+    // Byproducts scale along
+    recipe.output.forEach((output, index) => {
+        const handleId = `${node.id}-output-handle-${index}`;
+        if (demandedHandles.has(handleId)) return;
+        const handleEdges = outgoingEdges.filter((edge) => edge.sourceHandle === handleId);
+        distributeOverEdges(graph, handleEdges, output.amount * craftsPerMinute * desiredOutputFactor);
+    });
+
+    const currentFactor = computeNodeFactor(recipe, node.data.sloopData, incomingEdges, outgoingEdges);
+    const desiredInputFactor = currentFactor.outputFactor > 0
+        ? currentFactor.inputFactor * (desiredOutputFactor / currentFactor.outputFactor)
+        : desiredOutputFactor;
+
+    recipe.input.forEach((input, index) => {
+        const handleId = `${node.id}-input-handle-${index}`;
+        const handleEdges = incomingEdges.filter((edge) => edge.targetHandle === handleId);
+        const total = input.amount * craftsPerMinute * desiredInputFactor;
+
+        // In a loop, a byproduct can come back from a node that was already handled. That amount is what it is,
+        // the other edges have to deliver the rest
+        const looped = handleEdges.filter((edge) => handled.has(edge.source) && edge.id in graph.edgePatches);
+        const adjustable = looped.length < handleEdges.length
+            ? handleEdges.filter((edge) => !looped.includes(edge))
+            : handleEdges;
+        const fixedTotal = adjustable === handleEdges ? 0 : sumEdgeThroughput(graph, looped);
+
+        distributeOverEdges(graph, adjustable, Math.max(0, total - fixedTotal));
+        for (const edge of adjustable) demanded.add(edge.id);
+    });
+
     return true;
 }
 
+/**
+ * Calculates what has to change upstream to deliver `desiredThroughput` on an edge.
+ * Returns null when that is not possible, for example because of an unknown recipe.
+ */
 export function buildBackPropagationPatch(
     nodes: Node[],
     edges: Edge<ItemEdgeData>[],
     edgeId: string,
     desiredThroughput: number,
 ): GraphPatchSet | null {
-    const nodesById = new Map(nodes.map((node) => [node.id, node as AppNode]));
-    const edgesById = new Map(edges.map((edge) => [edge.id, edge as Edge<ItemEdgeData>]));
+    const editedEdge = edges.find((edge) => edge.id === edgeId);
+    if (!editedEdge) return null;
+
+    const throughputs = edges.map((edge) => [edge.id, edge.data?.throughput ?? 0] as const);
     const graph: MutableGraph = {
-        nodesById,
-        edgesById,
-        originalThroughputs: new Map(edges.map((edge) => [edge.id, edge.data?.throughput ?? 0])),
-        edgeThroughputs: new Map(edges.map((edge) => [edge.id, edge.data?.throughput ?? 0])),
+        nodesById: new Map(nodes.map((node) => [node.id, node as AppNode])),
+        incomingByNode: groupEdgesBy(edges, "target"),
+        outgoingByNode: groupEdgesBy(edges, "source"),
+        originalThroughputs: new Map(throughputs),
+        edgeThroughputs: new Map(throughputs),
         nodePatches: {},
         edgePatches: {},
     };
 
-    const success = propagateFromEdge(graph, edgeId, desiredThroughput, new Set<string>());
-    if (!success) return null;
+    setEdgeThroughput(graph, edgeId, desiredThroughput);
+    const demanded = new Set([edgeId]);
+    const handled = new Set<string>();
+
+    for (const nodeId of getUpstreamOrder(graph, editedEdge.source)) {
+        const node = graph.nodesById.get(nodeId);
+        const outgoingEdges = graph.outgoingByNode.get(nodeId) ?? NO_EDGES;
+
+        // Feeds a node through a handle that does not exist, nothing to do
+        if (!outgoingEdges.some((edge) => demanded.has(edge.id))) continue;
+
+        handled.add(nodeId);
+
+        if (node?.type === "item-spawner-node") {
+            graph.nodePatches[nodeId] = { outputAmount: sumEdgeThroughput(graph, outgoingEdges) };
+        } else if (node?.type !== "recipe-node" || !updateRecipeNode(graph, node, demanded, handled)) {
+            return null;
+        }
+    }
 
     return {
         edgePatches: graph.edgePatches,

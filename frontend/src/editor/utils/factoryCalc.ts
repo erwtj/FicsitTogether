@@ -2,6 +2,7 @@
 import { type Recipe, getBuilding } from "ficlib";
 import {type NodeFactor, type ItemEdgeData, type SloopData} from "../types";
 import {getItemIndexFromHandleId} from "./idUtils.ts";
+import {roundTo4Decimals} from "../../utils/throughputUtil.ts";
 
 // ─── Slooping Calculations ─────────────────────────────────────────────────────────────
 function inputBasedSloopingFactor(
@@ -98,6 +99,25 @@ export function computeNodeFactor(
     return { inputFactor: !isRawFactor ? 1 : 0, outputFactor: !isRawFactor ? 1 : 0 }
 }
 
+/** True when the Somersloop setup covers more than the node actually handles, given its raw factor. */
+export function isSloopDataInvalid(recipe: Recipe, sloopData: SloopData[], rawFactor: NodeFactor): boolean {
+    const exceeds = (total: number, factor: number) =>
+        roundTo4Decimals(total) - roundTo4Decimals(factor * 100) > 0.000099;
+
+    if (rawFactor.inputFactor !== 0) {
+        const total = sloopData.reduce((sum, d) => sum + d.overclockPercentage, 0);
+        return exceeds(total, rawFactor.inputFactor);
+    }
+
+    if (rawFactor.outputFactor !== 0) {
+        const somersloopsNeeded = getBuilding(recipe.producedIn)?.somersloopsNeeded ?? 1;
+        const total = sloopData.reduce((sum, d) => sum + (1 + d.sloopAmount / somersloopsNeeded) * d.overclockPercentage, 0);
+        return exceeds(total, rawFactor.outputFactor);
+    }
+
+    return false;
+}
+
 /**Input based Factor **/
 function inputBasedFactor(recipe: Recipe, incomingEdges: Edge<ItemEdgeData>[], isRawFactor = false): NodeFactor {
     const craftsPerMinute = 60 / recipe.duration;
@@ -144,6 +164,17 @@ function outputBasedFactor(recipe: Recipe, outgoingEdges: Edge<ItemEdgeData>[], 
     return {inputFactor: !isRawFactor ? highestFactor : 0, outputFactor: highestFactor};
 }
 
+
+/** Edges per node, by the node at their source or target end. Use this instead of filtering all edges for every node. */
+export function groupEdgesBy(edges: Edge<ItemEdgeData>[], end: "source" | "target"): Map<string, Edge<ItemEdgeData>[]> {
+    const groups = new Map<string, Edge<ItemEdgeData>[]>();
+    for (const edge of edges) {
+        const group = groups.get(edge[end]);
+        if (group) group.push(edge);
+        else groups.set(edge[end], [edge]);
+    }
+    return groups;
+}
 
 /** Total throughput consumed from `handleId` across `edges`. */
 export function totalThroughputForHandle(

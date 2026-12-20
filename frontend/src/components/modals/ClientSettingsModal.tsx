@@ -1,7 +1,9 @@
 ﻿import "./ClientSettingsModal.tsx.css";
 
+import {useState} from "react";
 import {Modal, Form} from "react-bootstrap";
 import {useClientSettings} from "../../hooks/useClientSettings.ts";
+import {clampSnapSize, MAX_SNAP_SIZE, MIN_SNAP_SIZE} from "../../utils/throughputUtil.ts";
 
 
 type ClientSettingsModalProps = {
@@ -16,13 +18,18 @@ export const ClientSettingsModal = ({show, handleClose}: ClientSettingsModalProp
         e.preventDefault();
     }
 
-    let snapSize = clientSettings.snapSize ?? 20;
-    snapSize = snapSize < 0 ? 0 : snapSize;
-    snapSize = snapSize > 100 ? 100 : snapSize;
-    snapSize = isNaN(snapSize) ? 0 : snapSize;
+    const snapSize = clampSnapSize(clientSettings.snapSize);
+    // Text while typing, so the field can be empty for a moment without becoming the setting
+    const [snapDraft, setSnapDraft] = useState<string | null>(null);
+
+    const handleSnapDraft = (text: string) => {
+        setSnapDraft(text);
+        const value = parseInt(text);
+        if (value >= MIN_SNAP_SIZE && value <= MAX_SNAP_SIZE) updateClientSettings({snapSize: value});
+    }
 
     return (
-        <Modal show={show} onHide={handleClose} centered={true} animation={false}>
+        <Modal show={show} onHide={handleClose} className="nokey" centered={true} animation={false}>
             <Modal.Header closeButton>
                 <Modal.Title>Settings</Modal.Title>
             </Modal.Header>
@@ -63,11 +70,12 @@ export const ClientSettingsModal = ({show, handleClose}: ClientSettingsModalProp
                                 onChange={(e) => updateClientSettings({snappingEnabled: e.target.checked})}/>
                     <div className={"d-flex gap-2 align-items-center"}>
                         <div className={"col-2"}>
-                            <Form.Control disabled={!clientSettings.snappingEnabled} id={"range-snapping"} min={0}
-                                          max={100} value={snapSize}
-                                          onChange={(e) => updateClientSettings({snapSize: parseInt(e.target.value)})}/>
+                            <Form.Control disabled={!clientSettings.snappingEnabled} id={"input-snapping"}
+                                          inputMode="numeric" value={snapDraft ?? snapSize}
+                                          onChange={(e) => handleSnapDraft(e.target.value)}
+                                          onBlur={() => setSnapDraft(null)}/>
                         </div>
-                        <Form.Range disabled={!clientSettings.snappingEnabled} id={"range-snapping"} min={0} max={100}
+                        <Form.Range disabled={!clientSettings.snappingEnabled} id={"range-snapping"} min={MIN_SNAP_SIZE} max={MAX_SNAP_SIZE}
                                     value={snapSize} onChange={(e) => updateClientSettings({snapSize: parseInt(e.target.value)})}/>
                     </div>
                 </Form>

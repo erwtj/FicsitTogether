@@ -70,28 +70,25 @@
             #ff0108,
             #550373
     );
-    background-size: 400%;
     z-index: -1;
-    animation: glow 10s linear infinite;
     width: 100%;
     border-radius:4px;
 }
 
+/* Only animate opacity here: the browser can do that without repainting. Moving the gradient under
+   the blur kept the main thread busy all the time, even when nobody touched the chart. */
 .slooping::after {
     filter: blur(10px) brightness(200%);
     transform: translate3d(0, 0, 0); /* For Safari */
+    animation: glow 5s ease-in-out infinite alternate;
 }
 
 @keyframes glow {
     0% {
-        background-position: 0 0;
-    }
-
-    50% {
-        background-position: 100% 0;
+        opacity: 1;
     }
 
     100% {
-        background-position: 0 0;
+        opacity: 0.45;
     }
 }

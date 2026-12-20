@@ -2,6 +2,7 @@
 import { type NodeProps, Position } from "@xyflow/react";
 import { Card } from "react-bootstrap";
 import { getItem } from "ficlib";
+import { sameIdAndData } from "../../editor/utils/nodeProps.ts";
 import { ItemHandle } from "../../editor/handles/ItemHandle";
 import { roundTo3Decimals, isItemSolid } from "../../utils/throughputUtil.ts";
 import { type ItemSpawnerNodeType } from "../../editor/types";
@@ -61,4 +62,4 @@ export const ItemSpawnerNode = memo(function ItemSpawnerNode({
             <ItemHandle item={item} id={handleId} type="source" position={Position.Bottom} style={{ left: "50%" }} />
         </div>
     );
-});
+}, sameIdAndData);
