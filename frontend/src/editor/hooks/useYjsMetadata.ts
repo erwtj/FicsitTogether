@@ -1,5 +1,5 @@
 ﻿import { useState, useEffect, useCallback } from "react";
-import { useYjsDoc } from "../context/YjsContext";
+import { useYjsContext } from "../context/YjsContext";
 
 export type DocumentMetadata = {
     name: string;
@@ -13,7 +13,7 @@ export type DocumentMetadata = {
  * useYjsSync), then subscribes via Y.Map.observe so updates are reactive.
  */
 export function useYjsMetadata() {
-    const ydocRef = useYjsDoc();
+    const { ydocRef } = useYjsContext();
     const [metadata, setMetadata] = useState<DocumentMetadata>({ name: "", description: "" });
 
     useEffect(() => {

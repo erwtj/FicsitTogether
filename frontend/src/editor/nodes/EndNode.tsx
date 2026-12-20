@@ -2,6 +2,7 @@
 import { type NodeProps, Position } from "@xyflow/react";
 import { Card, Form } from "react-bootstrap";
 import { getItem } from "ficlib";
+import { sameIdAndData } from "../utils/nodeProps.ts";
 import { ItemHandle } from "../handles/ItemHandle";
 import { roundTo3Decimals, isItemSolid } from "../../utils/throughputUtil.ts";
 import { type EndNodeType } from "../types";
@@ -73,4 +74,4 @@ export const EndNode = memo(function EndNode({ id, data }: NodeProps<EndNodeType
             </Card>
         </div>
     );
-});
+}, sameIdAndData);

@@ -1,9 +1,10 @@
-﻿import {Background, BackgroundVariant, MiniMap, ReactFlow,
+﻿import {Background, BackgroundVariant, ReactFlow,
     ReactFlowProvider, useNodesState, useEdgesState, type Edge, type Node, useUpdateNodeInternals,
     Panel} from "@xyflow/react";
 import type { PublicProjectDTO } from "dtolib";
 import {type ItemEdgeData, nodeColor} from "../editor/types";
 import { useFactorySync } from "../editor/hooks/useFactorySync";
+import {CanvasMiniMap} from "../editor/components/CanvasMiniMap.tsx";
 import {nodeTypes} from "./nodes";
 import {edgeTypes} from "./edges";
 import { useEffect } from "react";
@@ -34,7 +35,7 @@ function ViewProject({ project }: { project: PublicProjectDTO }) {
 
     const {clientSettings} = useClientSettings();
 
-    useFactorySync(edges as Edge<ItemEdgeData>[], nodes);
+    useFactorySync(edges as Edge<ItemEdgeData>[], nodes, setNodes);
 
     useEffect(() => {
         const normalizedNodes = project.chart.nodes.map((n) => resetNodeMeasurements(n as Node));
@@ -65,7 +66,7 @@ function ViewProject({ project }: { project: PublicProjectDTO }) {
             fitView
         >
             <Background variant={BackgroundVariant.Cross} className="bg" color="#413D46" gap={40} />
-            {clientSettings.minimapEnabled && <MiniMap className="bg-body" position="top-right" nodeColor={clientSettings.minimapColors ? nodeColor : undefined}/>}
+            {clientSettings.minimapEnabled && <CanvasMiniMap className="bg-body" nodeColor={clientSettings.minimapColors ? nodeColor : undefined}/>}
             <Panel position={"top-left"} className={"h-100"} style={{placeContent: "center"}}>
                 <OverviewSidePanel project={project}/>
             </Panel>

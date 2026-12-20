@@ -114,6 +114,79 @@ function DocumentInfoPanel({
     );
 }
 
+// ─── Factory totals ───────────────────────────────────────────────────────────
+
+// Separate component, so the totals are only calculated while the panel is open.
+// useNodes re-renders on every step of a drag.
+function FactoryTotals() {
+    const nodes = useNodes();
+    const { inputs, outputs, powerConsumptionMW, powerProductionMW, buildings } =
+        useFactoryStats(nodes);
+
+    const netPower = powerProductionMW - powerConsumptionMW;
+
+    return (
+        <div className="d-flex flex-column gap-3">
+            <section className="sidepanel-section">
+                <h5 className="d-flex align-items-center gap-2 mb-2" style={{marginBottom: "-0px"}}>
+                    <BoxArrowInDown style={{marginBottom: "0px"}}/> Input
+                </h5>
+                <ul className="list-unstyled mb-0">
+                    <ItemList items={inputs} />
+                </ul>
+            </section>
+
+            <section className="sidepanel-section">
+                <h5 className="d-flex align-items-center gap-2 mb-2" style={{marginBottom: "-3px"}}>
+                    <BoxArrowDown style={{marginTop: "3px"}}/> Output
+                </h5>
+                <ul className="list-unstyled mb-0">
+                    <ItemList items={outputs} />
+                </ul>
+            </section>
+            
+            <section className="sidepanel-section">
+                <h5 className="d-flex align-items-center gap-2 mb-2">
+                    <Buildings /> Buildings
+                </h5>
+                <ul className="list-unstyled mb-0">
+                    <BuildingList buildings={buildings} />
+                </ul>
+            </section>
+            
+            <section className="sidepanel-section">
+                <h5 className="d-flex align-items-center gap-2 mb-2">
+                    <LightningFill /> Power
+                </h5>
+                <ul className="list-unstyled mb-0">
+                    <li className="text-body">
+                        Consumption:{" "}
+                        <span className="text-body-secondary">
+                            {roundTo3Decimals(powerConsumptionMW)}
+                        </span>{" "}
+                        MW
+                    </li>
+                    <li className="text-body">
+                        Production:{" "}
+                        <span className="text-body-secondary">
+                            {roundTo3Decimals(powerProductionMW)}
+                        </span>{" "}
+                        MW
+                    </li>
+                    <li className="text-body">
+                        Net:{" "}
+                        <span className={netPower >= 0 ? "text-success" : "text-danger"}>
+                            {netPower > 0 ? "+" : ""}
+                            {roundTo3Decimals(netPower)}
+                        </span>{" "}
+                        MW
+                    </li>
+                </ul>
+            </section>
+        </div>
+    );
+}
+
 // ─── Panel ────────────────────────────────────────────────────────────────────
 
 export function OverviewSidePanel({projectId}: {projectId: string}) {
@@ -123,31 +196,27 @@ export function OverviewSidePanel({projectId}: {projectId: string}) {
     const handleShow = useCallback(() => setShowPanel(v => !v), []);
 
     const { metadata } = useYjsMetadata();
-    const nodes = useNodes();
-    const { inputs, outputs, powerConsumptionMW, powerProductionMW, buildings } =
-        useFactoryStats(nodes);
-
-    const netPower = powerProductionMW - powerConsumptionMW;
-
     const auth = useAuth0Context();
     const [apiError, setApiError] = useState<string | null>(null);
 
     const handleDownloadProject = async () => {
-        downloadProject(auth, projectId).catch((err) => {
-            if (err.response?.status === 400) {
-                setApiError(err.response.data?.message || 'Cannot download this project. Please try again.');
-            } else {
-                setApiError('An error occurred while downloading the project. Please try again.');
-            }
-            console.error('Error downloading project:', err)
-        }).then(blob => {
+        try {
+            const blob = await downloadProject(auth, projectId);
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
             a.download = `${metadata.name}.json`;
             a.click();
             URL.revokeObjectURL(url);
-        });
+        } catch (err) {
+            const response = (err as { response?: { status?: number; data?: { message?: string } } }).response;
+            if (response?.status === 400) {
+                setApiError(response.data?.message || 'Cannot download this project. Please try again.');
+            } else {
+                setApiError('An error occurred while downloading the project. Please try again.');
+            }
+            console.error('Error downloading project:', err)
+        }
     }
 
     return (
@@ -188,64 +257,7 @@ export function OverviewSidePanel({projectId}: {projectId: string}) {
                 </Offcanvas.Header>
 
                 <Offcanvas.Body>
-                    <div className="d-flex flex-column gap-3">
-                        <section className="sidepanel-section">
-                            <h5 className="d-flex align-items-center gap-2 mb-2" style={{marginBottom: "-0px"}}>
-                                <BoxArrowInDown style={{marginBottom: "0px"}}/> Input
-                            </h5>
-                            <ul className="list-unstyled mb-0">
-                                <ItemList items={inputs} />
-                            </ul>
-                        </section>
-
-                        <section className="sidepanel-section">
-                            <h5 className="d-flex align-items-center gap-2 mb-2" style={{marginBottom: "-3px"}}>
-                                <BoxArrowDown style={{marginTop: "3px"}}/> Output
-                            </h5>
-                            <ul className="list-unstyled mb-0">
-                                <ItemList items={outputs} />
-                            </ul>
-                        </section>
-                        
-                        <section className="sidepanel-section">
-                            <h5 className="d-flex align-items-center gap-2 mb-2">
-                                <Buildings /> Buildings
-                            </h5>
-                            <ul className="list-unstyled mb-0">
-                                <BuildingList buildings={buildings} />
-                            </ul>
-                        </section>
-                        
-                        <section className="sidepanel-section">
-                            <h5 className="d-flex align-items-center gap-2 mb-2">
-                                <LightningFill /> Power
-                            </h5>
-                            <ul className="list-unstyled mb-0">
-                                <li className="text-body">
-                                    Consumption:{" "}
-                                    <span className="text-body-secondary">
-                                        {roundTo3Decimals(powerConsumptionMW)}
-                                    </span>{" "}
-                                    MW
-                                </li>
-                                <li className="text-body">
-                                    Production:{" "}
-                                    <span className="text-body-secondary">
-                                        {roundTo3Decimals(powerProductionMW)}
-                                    </span>{" "}
-                                    MW
-                                </li>
-                                <li className="text-body">
-                                    Net:{" "}
-                                    <span className={netPower >= 0 ? "text-success" : "text-danger"}>
-                                        {netPower > 0 ? "+" : ""}
-                                        {roundTo3Decimals(netPower)}
-                                    </span>{" "}
-                                    MW
-                                </li>
-                            </ul>
-                        </section>
-                    </div>
+                    <FactoryTotals/>
                 </Offcanvas.Body>
             </Offcanvas>
 

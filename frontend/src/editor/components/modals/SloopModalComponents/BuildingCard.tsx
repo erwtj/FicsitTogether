@@ -3,7 +3,7 @@ import type {SloopData} from "../../../types.ts";
 import { Card, Form, InputGroup, OverlayTrigger, Tooltip } from "react-bootstrap";
 import "../SloopModal.tsx.css";
 import {useEffect, useMemo, useState } from "react";
-import {cleanThroughputToDisplay} from "../../../../utils/throughputUtil.ts";
+import {cleanThroughputToDisplay, displayDivisor} from "../../../../utils/throughputUtil.ts";
 import {X} from "react-bootstrap-icons";
 import {useClientSettings} from "../../../../hooks/useClientSettings.ts";
 const SOMERSLOOPIMAGE = "/media/FactoryGame/Prototype/WAT/UI/Wat_1_256.webp"
@@ -85,7 +85,7 @@ export function BuildingCard({ index, building, recipe, producedItem, sloopData,
                     <Form.Control
                         value={sloopData.overclockPercentage === 0 ? "" : cleanThroughputToDisplay(producedItem.className, sloopData.overclockPercentage * producedPerPercentage)}
                         onChange = {(e) => {
-                            const newPercentage = Number(e.target.value) / producedPerPercentage;
+                            const newPercentage = Number(e.target.value) * displayDivisor(producedItem.className) / producedPerPercentage;
                             handleDataChange({ overclockPercentage: Math.max(0, Math.min(250, newPercentage)) });
                         }}
                         type="number"

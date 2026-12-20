@@ -39,17 +39,30 @@ Pushing to `main` publishes the `:latest` production Docker images (`.github/wor
 
 A project's chart, name and description are edited only over the WebSocket. There is deliberately no REST update endpoint for them.
 
-- **Server** (`backend/src/sockets/projectSocket.ts`): the first client to open a project loads it from the DB into an in-memory `Y.Doc` with three maps: `nodes`, `edges` and `metadata`. Changes are saved 2s after the last update and when the last client leaves. Writing a chart directly to the DB while the project is open will therefore be overwritten. Documents live in process memory, so this only works with a single backend instance.
-- **Client** (`frontend/src/editor/hooks/useYjsSync.ts`): implements a custom binary protocol (first byte is the message type) whose `MESSAGE_*` constants are duplicated in `projectSocket.ts`; keep them in sync. Nothing is sent until the initial server state has arrived, so a blank doc cannot wipe the project. Automatic reconnect is disabled (`RECONNECT_DELAY_MS = -1`); users are told to refresh.
+- **Server** (`backend/src/sockets/projectSocket.ts`): the first client to open a project loads it from the DB into an in-memory `Y.Doc` with three maps: `nodes`, `edges` and `metadata`. Changes are saved 2s after the last update (at most 10s after the first one), when the last client leaves and on SIGTERM. A failed save is retried, and a project stays in memory until everything is saved, so there is only ever one copy and one running save per project. Writing a chart directly to the DB while the project is open will therefore be overwritten. Documents live in process memory, so this only works with a single backend instance.
+- **Client** (`frontend/src/editor/hooks/useYjsSync.ts`): implements a custom binary protocol (first byte is the message type) whose `MESSAGE_*` constants are duplicated in `projectSocket.ts`; keep them in sync. Nothing is sent until the initial server state has arrived, so a blank doc cannot wipe the project. Every 15s it compares state vectors with the server, which repairs missed updates and detects dead connections. Automatic reconnect is disabled (`RECONNECT_DELAY_MS = -1`); users are told to refresh.
 - **Every save passes through `sanitizeChart`** (`backend/src/utils/chartValidator.ts`), as do JSON uploads. It rebuilds nodes and edges from known fields and *silently drops* anything else. A new node type or data field that is not added there works live in the editor and then disappears after a reload.
 
 ### React Flow state and the Y.Doc are updated in parallel
 
-The Yjs observers ignore transactions with origin `"local"`, so a local edit must update both React Flow state and the Y.Doc, the latter inside `doc.transact(..., LOCAL_ORIGIN)`. That origin is also what makes an edit undoable. From node/edge components use the helpers in `useYjsMutation.ts`; structural changes and connections are handled in `useNodeEdgeHandlers.ts`. Node positions are written to Yjs only when a drag ends.
+The Yjs observers ignore transactions with origin `"local"`, so a local edit must update both React Flow state and the Y.Doc, the latter inside `doc.transact(..., LOCAL_ORIGIN)`. That origin is also what makes an edit undoable. From node/edge components use the helpers in `useYjsMutation.ts`; structural changes and connections are handled in `useNodeEdgeHandlers.ts`. Node positions are written to Yjs only when a drag ends, and node sizes never: nodes are stored as whole objects, so any extra write can overwrite someone else's edit. Updates received from the server are applied with origin `"remote"` and must not be sent back.
+
+Rules that prevent lost work and screens that differ:
+
+- Change the React Flow state with `setNodes`/`setEdges` from `useYjsContext` (those of `useNodesState`), never with those of `useReactFlow`: they work on a copy that is one render behind and can undo a change from someone else on one screen.
+- Use `createUndoManager` (`editor/utils/undoManager.ts`), not Yjs' `UndoManager`, which deletes a node when someone undoes a change that another person made at the same time.
+- Automatic writes, like the Somersloop reset, may only run on the screen of the person who caused them.
+- The server removes edges without a node (`removeDanglingEdges`).
+
+Number fields in nodes and edges use `components/NumberInput.tsx`, which reports a value once, on blur or Enter. Do not apply every keystroke: typing 150 passes through 1, which would reset Somersloops and scale the whole factory.
 
 ### Derived values: `_`-prefixed node data
 
-`useFactorySync` computes building factors, over-used outputs and sink totals from the graph and stores them on `node.data` under `_`-prefixed keys. These are local only: pass nodes through `stripComputedFields` before writing them to Yjs. The hook skips recalculation using `nodeDataFingerprint`, so a new data field that affects calculations must be added to that fingerprint.
+`useFactorySync` computes building factors, over-used outputs and sink totals from the graph and stores them on `node.data` under `_`-prefixed keys. These are local only: pass nodes through `stripComputedFields` before writing them to Yjs. The hook skips recalculation using `nodeDataFingerprint`, so a new data field that affects calculations must be added to that fingerprint. In the editor it also resets Somersloop setups that no longer fit.
+
+From 150 nodes on, the editor renders only what is in view (`onlyRenderVisibleElements`), so logic that must run for every node cannot live in a node component. `DetourEdges` draws the edges React Flow would wrongly hide because of their movable points.
+
+Dragging a large selection moves every node on each frame, so keep these in place: node components use `memo(..., sameIdAndData)` (add any other prop a node starts using to that comparison), `onNodesChangeInternal` marks only the grabbed node as `dragging` (React Flow mounts every node with that flag, even out of view; use `pendingPositions` to know what is being dragged), and `CanvasMiniMap` replaces React Flow's per-node SVG minimap.
 
 The pure calculation logic is in `frontend/src/editor/utils`: `factoryCalc.ts` (node factors including Somersloops; driven by incoming edges if there are any, otherwise by outgoing ones), `throughput.ts` (handle limits) and `backPropagation.ts` (pushing an edited edge throughput upstream).
 

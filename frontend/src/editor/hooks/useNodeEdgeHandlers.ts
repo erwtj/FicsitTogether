@@ -1,10 +1,10 @@
-﻿import { useCallback, useRef } from "react";
+﻿import { useCallback, useEffect, useRef } from "react";
 import * as Y from "yjs";
 import {
     type Node, type Edge,
     type NodeChange, type EdgeChange, type Connection,
-    useNodesState, useEdgesState, useReactFlow,
-    type OnConnectStart,
+    useReactFlow, useStoreApi,
+    type OnConnectStart, type OnNodeDrag, type OnNodesChange, type OnEdgesChange,
 } from "@xyflow/react";
 import { MAX_CHART_EDGES } from "dtolib";
 import {type ItemEdgeData, type ItemSpawnerNodeData} from "../types";
@@ -27,10 +27,13 @@ type ConnectingInfo = {
 export function useNodeEdgeHandlers(
     ydocRef: React.RefObject<Y.Doc | null>,
     onDropOnCanvas: (pending: PendingConnection, position: { x: number; y: number }) => void,
+    setNodes: React.Dispatch<React.SetStateAction<Node[]>>,
+    setEdges: React.Dispatch<React.SetStateAction<Edge[]>>,
+    onNodesChange: OnNodesChange,
+    onEdgesChange: OnEdgesChange,
 ) {
-    const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
-    const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
     const reactFlow = useReactFlow();
+    const store = useStoreApi();
 
     const connectingInfo = useRef<ConnectingInfo | null>(null);
     const pendingPositions = useRef<Map<string, { x: number; y: number }>>(new Map());
@@ -85,49 +88,82 @@ export function useNodeEdgeHandlers(
 
     // ── Node changes — defer position writes to Yjs until drag-end ────────
 
+    const grabbedNodeId = useRef<string | null>(null);
+    const onNodeDragStart = useCallback<OnNodeDrag>((_, node) => {
+        grabbedNodeId.current = node.id;
+    }, []);
+
+    /** Call inside a transaction */
+    const writePendingPositions = useCallback((doc: Y.Doc) => {
+        const nodeMap = doc.getMap<Node>("nodes");
+        pendingPositions.current.forEach((position, id) => {
+            const node = nodeMap.get(id);
+            if (node) nodeMap.set(id, stripComputedFields({ ...node, position }));
+        });
+        pendingPositions.current.clear();
+    }, []);
+
     const onNodesChangeInternal = useCallback((changes: NodeChange[]) => {
-        onNodesChange(changes);
+        // React Flow renders every node that is marked as dragging, even outside the view. With a large selection
+        // that would mount the whole chart, so only mark the node under the cursor: that one has to stay mounted
+        onNodesChange(changes.map(change =>
+            change.type === "position" && change.dragging && change.id !== grabbedNodeId.current
+                ? { ...change, dragging: undefined }
+                : change
+        ));
         const doc = ydocRef.current;
         if (!doc) return;
 
-        const structural: NodeChange[] = [];
+        // Dimensions are not written: every client measures its own nodes, and writing the whole node
+        // back for a size change could overwrite an edit someone else is making at the same time
+        const removed = changes.filter(change => change.type === "remove");
+        let dragEnded = false;
+
         for (const change of changes) {
-            if (change.type === "position") {
-                if (change.position) pendingPositions.current.set(change.id, change.position);
-                if (change.dragging === false) {
-                    doc.transact(() => {
-                        const nodeMap = doc.getMap<Node>("nodes");
-                        pendingPositions.current.forEach((pos, id) => {
-                            const n = nodeMap.get(id);
-                            if (n) nodeMap.set(id, stripComputedFields({ ...n, position: pos }));
-                        });
-                        pendingPositions.current.clear();
-                    }, LOCAL_ORIGIN);
-                }
-            } else {
-                structural.push(change);
-            }
+            if (change.type !== "position") continue;
+            if (change.position) pendingPositions.current.set(change.id, change.position);
+            if (change.dragging === false) dragEnded = true;
         }
 
-        if (structural.length === 0) return;
+        if (!dragEnded && removed.length === 0) return;
+
+        // One transaction for everything, so moving many nodes is a single message to the server
         doc.transact(() => {
+            if (dragEnded) writePendingPositions(doc);
+
             const nodeMap = doc.getMap<Node>("nodes");
-            for (const change of structural) {
-                if (change.type === "remove" && nodeMap.has(change.id)) {
-                    nodeMap.delete(change.id);
-                } else if (change.type === "add") {
-                    nodeMap.set(change.item.id, stripComputedFields(change.item));
-                } else if (change.type === "dimensions") {
-                    const n = nodeMap.get(change.id);
-                    if (n) nodeMap.set(change.id, {
-                        ...n,
-                        width: change.dimensions?.width ?? n.width,
-                        height: change.dimensions?.height ?? n.height,
-                    });
-                }
+            for (const change of removed) {
+                if (nodeMap.has(change.id)) nodeMap.delete(change.id);
             }
         }, LOCAL_ORIGIN);
-    }, [onNodesChange, ydocRef]);
+    }, [onNodesChange, writePendingPositions, ydocRef]);
+
+    // React Flow does not report the end of a drag when it was aborted: the grabbed node was deleted by someone else, or
+    // a second finger touched the screen. The nodes would stay moved on this screen only, and if the drag was at the edge
+    // of the screen, the automatic panning would never stop
+    useEffect(() => {
+        const finishAbortedDrag = (event: MouseEvent | TouchEvent) => {
+            if ("touches" in event ? event.touches.length > 0 : event.buttons !== 0) return;
+
+            setTimeout(() => { // After React Flow handled the event
+                if (pendingPositions.current.size === 0) return;
+
+                store.setState({ autoPanOnNodeDrag: false }); // Read by the panning on every frame
+                requestAnimationFrame(() => {
+                    store.setState({ autoPanOnNodeDrag: true });
+
+                    const doc = ydocRef.current;
+                    if (!doc) return;
+                    doc.transact(() => writePendingPositions(doc), LOCAL_ORIGIN);
+                    setNodes(nodes => nodes.map(node => node.dragging ? { ...node, dragging: false } : node));
+                });
+            });
+        };
+
+        const events = ["mouseup", "touchend", "touchcancel"] as const;
+        events.forEach(name => window.addEventListener(name, finishAbortedDrag, true));
+        return () => events.forEach(name => window.removeEventListener(name, finishAbortedDrag, true));
+    }, [setNodes, store, writePendingPositions, ydocRef]);
 
     // ── Edge changes ──────────────────────────────────────────────────────
 
@@ -136,14 +172,13 @@ export function useNodeEdgeHandlers(
         const doc = ydocRef.current;
         if (!doc) return;
 
+        const removed = changes.filter(change => change.type === "remove");
+        if (removed.length === 0) return;
+
         doc.transact(() => {
             const edgeMap = doc.getMap<Edge>("edges");
-            for (const change of changes) {
-                if (change.type === "add") {
-                    edgeMap.set(change.item.id, change.item);
-                } else if (change.type === "remove") {
-                    edgeMap.delete(change.id);
-                }
+            for (const change of removed) {
+                if (edgeMap.has(change.id)) edgeMap.delete(change.id);
             }
         }, LOCAL_ORIGIN);
     }, [onEdgesChange, ydocRef]);
@@ -190,7 +225,7 @@ export function useNodeEdgeHandlers(
             };
 
             doc.getMap<Edge>("edges").set(edgeId, newEdge);
-            reactFlow.setEdges((edges) => [...edges, newEdge]);
+            setEdges((edges) => [...edges, newEdge]);
 
             if (sourceNode.type === "item-spawner-node") {
                 const sourceData = sourceNode.data as ItemSpawnerNodeData;
@@ -204,17 +239,17 @@ export function useNodeEdgeHandlers(
                     const node = nodeMap.get(source);
                     if (node) {
                         nodeMap.set(source, stripComputedFields({ ...node, data: { ...node.data, outputAmount: maxOut } }));
-                        reactFlow.setNodes((nodes) => nodes.map(n => n.id === source ? { ...n, data: { ...n.data, outputAmount: maxOut } } : n));
+                        setNodes((nodes) => nodes.map(n => n.id === source ? { ...n, data: { ...n.data, outputAmount: maxOut } } : n));
                     }
                 }
             }
         }, LOCAL_ORIGIN);
-    }, [ydocRef, reactFlow]);
+    }, [ydocRef, reactFlow, setNodes, setEdges]);
 
     return {
-        nodes, setNodes,
-        edges, setEdges,
         onNodesChangeInternal,
+        onNodeDragStart,
+        pendingPositions,
         onEdgesChangeInternal,
         onConnect,
         onConnectStart,

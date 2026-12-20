@@ -212,4 +212,45 @@ describe("buildBackPropagationPatch", () => {
         assert.strictEqual(patch.nodePatches["water-spawner"].outputAmount, 480000);
         assert.strictEqual(patch.edgePatches["alumina-to-silica-end"].throughput, 200);
     });
+
+    // Setup: 40 layers in which a smelter delivers to two smelters that both deliver to the next one.
+    // Expectation: every node is handled once. Following all 2^40 paths separately would never finish.
+    it("handles flows that split and merge many times", () => {
+        // Handle ids are parsed by splitting on dashes, so ids need exactly one
+        const nodes: GraphNodes = [recipeNode({ id: "node-n0", recipeClassName: "Recipe_IngotIron_C" })];
+        const edges: GraphEdges = [];
+        const connect = (from: string, to: string, throughput: number) => {
+            const source = `node-${from}`, target = `node-${to}`;
+            edges.push(edge({
+                id: `${from}>${to}`, source, target, throughput,
+                sourceHandle: outputHandle({ nodeId: source }), targetHandle: inputHandle({ nodeId: target }),
+            }));
+        };
+
+        connect("n0", "end", 60);
+        for (let i = 0; i < 40; i++) {
+            for (const id of [`a${i}`, `b${i}`, `n${i + 1}`]) nodes.push(recipeNode({ id: `node-${id}`, recipeClassName: "Recipe_IngotIron_C" }));
+            connect(`a${i}`, `n${i}`, 40);
+            connect(`b${i}`, `n${i}`, 20);
+            connect(`n${i + 1}`, `a${i}`, 40);
+            connect(`n${i + 1}`, `b${i}`, 20);
+        }
+        nodes.push(itemSpawnerNode({ id: "node-ore", itemClassName: "Desc_OreIron_C", outputAmount: 60 }));
+        connect("ore", "n40", 60);
+
+        const patch = getPatch({ nodes, edges, edgeId: "n0>end", desiredThroughput: 120 });
+
+        assert.closeTo(patch.edgePatches["a39>n39"].throughput!, 80, 1e-6);
+        assert.closeTo(patch.edgePatches["b39>n39"].throughput!, 40, 1e-6);
+        assert.closeTo(patch.nodePatches["node-ore"].outputAmount as number, 120, 1e-6);
+    });
+
+    it("returns null when a node on the way has an unknown recipe", () => {
+        const nodes: GraphNodes = [recipeNode({ id: "mystery", recipeClassName: "Recipe_DoesNotExist_C" })];
+        const edges: GraphEdges = [edge({
+            id: "e", source: "mystery", target: "end", throughput: 1,
+            sourceHandle: outputHandle({ nodeId: "mystery" }), targetHandle: inputHandle({ nodeId: "end" }),
+        })];
+        assert.strictEqual(buildBackPropagationPatch(nodes, edges, "e", 5), null);
+    });
 });

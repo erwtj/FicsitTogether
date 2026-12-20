@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import * as Y from "yjs";
-import {useReactFlow, type Edge } from "@xyflow/react";
+import {type Edge, type Node } from "@xyflow/react";
 import { getRecipe } from "ficlib";
 import { MAX_CHART_NODES, MAX_CHART_EDGES } from "dtolib";
 import {
@@ -28,9 +28,11 @@ export type PendingConnection = {
     throughput: number;
 };
 
-export function useNodeSpawner(ydocRef: React.RefObject<Y.Doc | null>) {
-    const reactFlow = useReactFlow();
-
+export function useNodeSpawner(
+    ydocRef: React.RefObject<Y.Doc | null>,
+    setNodes: React.Dispatch<React.SetStateAction<Node[]>>,
+    setEdges: React.Dispatch<React.SetStateAction<Edge[]>>,
+) {
     /**
      * Spawn a node of the given type at `position`.
      * If `pendingConnection` is provided, also creates the connecting edge.
@@ -69,7 +71,7 @@ export function useNodeSpawner(ydocRef: React.RefObject<Y.Doc | null>) {
 
             doc.transact(() => {
                 nodeMap.set(nodeId, stripComputedFields(newNode!));
-                reactFlow.setNodes((nodes) => [...nodes, newNode!]);
+                setNodes((nodes) => [...nodes, newNode!]);
 
                 if (!pendingConnection) return;
 
@@ -117,10 +119,10 @@ export function useNodeSpawner(ydocRef: React.RefObject<Y.Doc | null>) {
                     data: { throughput },
                 };
                 edgeMap.set(edgeId, newEdge);
-                reactFlow.setEdges((edges) => [...edges, newEdge]);
+                setEdges((edges) => [...edges, newEdge]);
             }, LOCAL_ORIGIN);
         },
-        [reactFlow, ydocRef],
+        [ydocRef, setNodes, setEdges],
     );
 
     return { spawnNode };

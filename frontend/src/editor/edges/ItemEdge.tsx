@@ -11,6 +11,7 @@ import { getItem, getRecipe } from "ficlib";
 import { type Item } from "ficlib";
 import { isItemSolid, roundTo3Decimals } from "../../utils/throughputUtil.ts";
 import { MAX_MOVABLE_POINTS } from "dtolib";
+import { NumberInput } from "../components/NumberInput";
 import { useYjsMutation } from "../hooks/useYjsMutation";
 import {
     type ItemEdgeType,
@@ -136,12 +137,11 @@ export const ItemEdge = memo(function ItemEdge({
     // ── Throughput input ───────────────────────────────────────────────────
     const throughput = data?.throughput ?? 0;
     const divisor = isFluid ? 1000 : 1;
-    const displayAmount = throughput === 0 ? "" : roundTo3Decimals(throughput / divisor).toString();
+    const displayAmount = roundTo3Decimals(throughput / divisor);
 
     const handleThroughputChange = useCallback(
-        (e: React.ChangeEvent<HTMLInputElement>) => {
-            const val = parseFloat(e.target.value);
-            const nextThroughput = isNaN(val) || val < 0 ? 0 : (isFluid ? val * 1000 : val);
+        (value: number) => {
+            const nextThroughput = value * divisor;
 
             if (clientSettings.autoBackPropagation) {
                 updateEdgeDataWithBackPropagation(id, nextThroughput);
@@ -150,7 +150,7 @@ export const ItemEdge = memo(function ItemEdge({
 
             updateEdgeData(id, { throughput: nextThroughput });
         },
-        [clientSettings.autoBackPropagation, id, isFluid, updateEdgeData, updateEdgeDataWithBackPropagation],
+        [clientSettings.autoBackPropagation, id, divisor, updateEdgeData, updateEdgeDataWithBackPropagation],
     );
 
     const fluidColor = isFluid && sourceItem?.fluidColor
@@ -165,7 +165,6 @@ export const ItemEdge = memo(function ItemEdge({
     };
 
     const labelStyle: React.CSSProperties = {
-        width: `${displayAmount.length === 0 ? 1.5 : displayAmount.length + 0.5}ch`,
         color: outputTooHigh ? "#ff5a5a" : "white",
         borderRadius: "10px",
     };
@@ -264,42 +263,41 @@ export const ItemEdge = memo(function ItemEdge({
         window.addEventListener("pointercancel", onInputUp, { capture: true });
     }, [data?.movablePoints, reactFlow, id, updateEdgeData, convertToAbsolute, convertToRelative]);
 
-    const DraggablePoints = useCallback(() => {
-        return (
-            <>
-                {middlePoints.map((p, idx) => (
-                    <Plus key={idx}
-                          style={{
-                              transform: `translate(-50%, -50%) translate(${p.x}px, ${p.y}px)`,
-                              pointerEvents: "all",
-                              zIndex: 3,
-                          }}
-                          className="add-handle nodrag nopan"
-                          onPointerDown={(e) => {
-                              if (!e.isPrimary) return;
-                              e.stopPropagation();
-                              e.preventDefault();
-                              addMovablePoint(idx);
-                          }}/>
-                ))}
-                {movablePointsAbsolute.length > 0 &&
-                    movablePointsAbsolute.map((p, idx) => (
-                        <div
-                            key={idx}
-                            style={{
-                                transform: `translate(-50%, -50%) translate(${p.x}px, ${p.y}px)`,
-                                pointerEvents: "all",
-                                cursor: "move",
-                                zIndex: 3,
-                            }}
-                            className="position-handle nodrag nopan"
-                            onClick={(e) => e.stopPropagation()}
-                            onPointerDown={(e) => handleDragStart(e, idx)}
-                        />
-                    ))}
-            </>
-        );
-    }, [middlePoints, movablePointsAbsolute, addMovablePoint, handleDragStart]);
+    // Plain JSX and not a component created in here: that would be a new component type on every render,
+    // so all handles would be removed and added again on every move
+    const draggablePoints = selected && (
+        <>
+            {middlePoints.map((p, idx) => (
+                <Plus key={`add-${idx}`}
+                      style={{
+                          transform: `translate(-50%, -50%) translate(${p.x}px, ${p.y}px)`,
+                          pointerEvents: "all",
+                          zIndex: 3,
+                      }}
+                      className="add-handle nodrag nopan"
+                      onPointerDown={(e) => {
+                          if (!e.isPrimary) return;
+                          e.stopPropagation();
+                          e.preventDefault();
+                          addMovablePoint(idx);
+                      }}/>
+            ))}
+            {movablePointsAbsolute.map((p, idx) => (
+                <div
+                    key={`point-${idx}`}
+                    style={{
+                        transform: `translate(-50%, -50%) translate(${p.x}px, ${p.y}px)`,
+                        pointerEvents: "all",
+                        cursor: "move",
+                        zIndex: 3,
+                    }}
+                    className="position-handle nodrag nopan"
+                    onClick={(e) => e.stopPropagation()}
+                    onPointerDown={(e) => handleDragStart(e, idx)}
+                />
+            ))}
+        </>
+    );
 
     // ── Render ─────────────────────────────────────────────────────────────
     return (
@@ -333,21 +331,17 @@ export const ItemEdge = memo(function ItemEdge({
                         zIndex: selected ? 2 : undefined,
                     }}
                 >
-                    <input
-                        type="number"
-                        inputMode="decimal"
+                    <NumberInput
                         className="form-control fs-8 num-input text-center"
-                        placeholder="0"
                         value={displayAmount}
-                        onChange={handleThroughputChange}
+                        onCommit={handleThroughputChange}
+                        autoWidth
                         style={labelStyle}
                         onClickCapture={e => e.stopPropagation()}
                         onDoubleClickCapture={e => e.stopPropagation()}
                     />
                 </div>
-            </EdgeLabelRenderer>
-            <EdgeLabelRenderer>
-                {selected && <DraggablePoints/>}
+                {draggablePoints}
             </EdgeLabelRenderer>
         </>
     );
