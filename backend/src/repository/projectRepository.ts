@@ -1,4 +1,5 @@
-﻿import {pool} from "./database.js";
+﻿import type {QueryConfig} from "pg";
+import {pool} from "./database.js";
 import {type ChartDataDTO} from "dtolib";
 
 export type Project = {
@@ -24,11 +25,13 @@ export async function createProject(id: string, directoryId: string, name: strin
     );
 }
 
-export async function updateProject(id: string, name: string, description: string) {
-    await pool.query(
-        'UPDATE projects SET name = $1, description = $2 WHERE id = $3',
-        [name, description, id]
-    );
+// One query, so the chart can't end up with the name and description of another save
+export async function updateProject(id: string, name: string, description: string, chart: ChartDataDTO) {
+    await pool.query({
+        text: 'UPDATE projects SET chart = $1, name = $2, description = $3 WHERE id = $4',
+        values: [chart, name, description, id],
+        query_timeout: 30_000, // The next save waits for this one, so it must not hang on a dead connection
+    } as QueryConfig);
 }
 
 export async function getProject(id: string) {
@@ -45,13 +48,6 @@ export async function getProjectChart(id: string) {
         [id]
     );
     return res.rows[0]?.chart ?? undefined;
-}
-
-export async function updateProjectChart(id: string, chart: ChartDataDTO) {
-    await pool.query(
-        'UPDATE projects SET chart = $1 WHERE id = $2',
-        [chart, id]
-    );
 }
 
 export async function getProjectsInDirectory(directoryId: string) {
