@@ -76,7 +76,7 @@ How far you can zoom out depends on the size of the chart (`utils/viewport.ts`),
 
 Dragging a large selection moves every node on each frame, so keep these in place: node components use `memo(..., sameIdAndData)` (add any other prop a node starts using to that comparison), `onNodesChangeInternal` marks only the grabbed node as `dragging` (React Flow mounts every node with that flag, even out of view; use `pendingPositions` to know what is being dragged), and `CanvasMiniMap` replaces React Flow's per-node SVG minimap.
 
-The pure calculation logic is in `frontend/src/editor/utils`: `factoryCalc.ts` (node factors including Somersloops; driven by incoming edges if there are any, otherwise by outgoing ones), `throughput.ts` (handle limits) and `backPropagation.ts` (pushing an edited edge throughput upstream).
+The pure calculation logic is in `frontend/src/editor/utils`: `factoryCalc.ts` (node factors including Somersloops; driven by incoming edges if there are any, otherwise by outgoing ones; Somersloops add a fixed amount to the output, so never scale input and output by their ratio), `throughput.ts` (handle limits) and `backPropagation.ts` (pushing an edited edge throughput upstream).
 
 ### Conventions shared across packages
 
