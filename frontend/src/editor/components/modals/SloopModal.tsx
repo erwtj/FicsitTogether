@@ -19,6 +19,10 @@ export type SloopModalProps = {
 
 const NO_SLOOPS: SloopData[] = [];
 
+// Not with JSON, because the properties can be in a different order when they come from the server
+const isSame = (a: SloopData[], b: SloopData[]) => a.length === b.length && a.every((data, i) =>
+    data.sloopAmount === b[i].sloopAmount && data.overclockPercentage === b[i].overclockPercentage);
+
 export function SloopModal({ show, nodeId, onModalClose }: SloopModalProps) {
     // Undefined when someone deleted the node while this window is open
     const nodeData = useStore(state => state.nodeLookup.get(nodeId)?.data as RecipeNodeData | undefined);
@@ -41,7 +45,7 @@ function SloopModalContent({ show, nodeId, onModalClose, nodeData, recipe }: Slo
     const [editedSloopData, setEditedSloopData] = useState<SloopData[] | null>(null);
     const savedSloopData = nodeData.sloopData ?? NO_SLOOPS;
     const allSloopData = editedSloopData ?? savedSloopData;
-    const hasChanges = editedSloopData !== null && JSON.stringify(editedSloopData) !== JSON.stringify(savedSloopData);
+    const hasChanges = editedSloopData !== null && !isSame(editedSloopData, savedSloopData);
 
     const building = useMemo(() => getBuilding(recipe.producedIn)!, [recipe.producedIn]);
     const producedItem = useMemo(() => getItem(recipe.output[0].name)!, [recipe.output]);
