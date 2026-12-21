@@ -14,6 +14,11 @@
     <ProjectReference Include="..\..\src\FicsitTogether.Api\FicsitTogether.Api.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Collaboration\yjs-messages.json" LogicalName="yjs-messages.json" />
+    <EmbeddedResource Include="..\..\..\dtolib\src\constraints.ts" LogicalName="constraints.ts" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="NSubstitute" />
     <Using Include="NUnit.Framework" />
     <Using Include="Shouldly" />
   </ItemGroup>

@@ -16,6 +16,7 @@
     <EmbeddedResource Include="..\..\..\ficlib\src\types\items.json" LogicalName="items.json" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="FicsitTogether.IntegrationTests" />
     <InternalsVisibleTo Include="FicsitTogether.UnitTests" />
   </ItemGroup>
 </Project>

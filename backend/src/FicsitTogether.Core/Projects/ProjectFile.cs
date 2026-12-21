@@ -44,6 +44,9 @@ public sealed record ProjectFile(string Name, string Description, JsonElement Ch
 
     private static void Validate(Content content)
     {
+        // Nullable annotations are not checked for the values in a list
+        if (content.Chart.Nodes.Contains(null!) || content.Chart.Edges.Contains(null!))
+            throw new BadRequestException(InvalidProject);
         if (content.Name.Length > Limits.MaxNameLength)
             throw new BadRequestException($"Project name must be at most {Limits.MaxNameLength} characters");
         if (content.Description.Length > Limits.MaxDescriptionLength)
