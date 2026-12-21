@@ -21,6 +21,7 @@ public static class ConnectionString
             Port = uri.Port > 0 ? uri.Port : NpgsqlConnection.DefaultPort,
             Database = Uri.UnescapeDataString(uri.AbsolutePath.TrimStart('/')),
             Username = Uri.UnescapeDataString(credentials[0]),
+            GssEncryptionMode = GssEncryptionMode.Disable, // Tries Kerberos first, which is not in the Docker image
         };
         if (credentials.Length > 1) builder.Password = Uri.UnescapeDataString(credentials[1]);
 

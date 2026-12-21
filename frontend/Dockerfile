@@ -11,7 +11,6 @@ COPY package.json package-lock.json ./
 COPY dtolib/package.json  ./dtolib/
 COPY ficlib/package.json  ./ficlib/
 COPY frontend/package.json ./frontend/
-COPY backend/package.json  ./backend/
 
 # Install all workspace deps with exact locked versions (prevents zod v4 being pulled in)
 RUN npm ci
@@ -20,7 +19,6 @@ RUN npm ci
 COPY dtolib/  ./dtolib/
 COPY ficlib/   ./ficlib/
 
-# tsc is not in lib package.json deps - use the one installed in the workspace
 RUN npm run build --workspace dtolib
 RUN npm run build --workspace ficlib
 

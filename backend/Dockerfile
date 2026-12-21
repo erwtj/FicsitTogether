@@ -1,51 +1,32 @@
-﻿# Build context must be the monorepo root:
+# Build context must be the monorepo root:
 #   docker build -f backend/Dockerfile .
 
-# ── Stage 1: build deps ───────────────────────────────────────────────────────
-FROM node:20-alpine AS builder
+# ── Stage 1: build ────────────────────────────────────────────────────────────
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS builder
 
-WORKDIR /workspace
+WORKDIR /workspace/backend
 
-# Copy workspace manifests first for layer caching
-COPY package.json package-lock.json ./
-COPY dtolib/package.json   ./dtolib/
-COPY ficlib/package.json   ./ficlib/
-COPY frontend/package.json ./frontend/
-COPY backend/package.json  ./backend/
+# Copy project files first for layer caching
+COPY backend/global.json backend/Directory.Build.props backend/Directory.Packages.props ./
+COPY backend/src/FicsitTogether.Core/FicsitTogether.Core.csproj         ./src/FicsitTogether.Core/
+COPY backend/src/FicsitTogether.Database/FicsitTogether.Database.csproj ./src/FicsitTogether.Database/
+COPY backend/src/FicsitTogether.Api/FicsitTogether.Api.csproj           ./src/FicsitTogether.Api/
+RUN dotnet restore src/FicsitTogether.Api
 
-# Install all workspace deps with exact locked versions
-RUN npm ci
-
-# Copy source for the local libs and build them
-COPY dtolib/ ./dtolib/
-COPY ficlib/  ./ficlib/
-
-# tsc is not in lib package.json deps - use the one installed in the workspace
-RUN npm run build --workspace dtolib
-RUN npm run build --workspace ficlib
-
-# Copy backend source
-COPY backend/ ./backend/
+# The game data is compiled into the Core project
+COPY ficlib/      /workspace/ficlib/
+COPY backend/src/ ./src/
+RUN dotnet publish src/FicsitTogether.Api --no-restore --configuration Release --output /app
 
 # ── Stage 2: lean runtime image ───────────────────────────────────────────────
-FROM node:20-alpine AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 
-ENV NODE_ENV=production
-WORKDIR /app
-
-# Copy only what the backend needs at runtime
-COPY --from=builder /workspace/node_modules        ./node_modules
-COPY --from=builder /workspace/dtolib/dist         ./dtolib/dist/
-COPY --from=builder /workspace/dtolib/package.json ./dtolib/
-COPY --from=builder /workspace/ficlib/dist         ./ficlib/dist/
-COPY --from=builder /workspace/ficlib/package.json ./ficlib/
-COPY --from=builder /workspace/backend/src         ./backend/src/
-COPY --from=builder /workspace/backend/package.json ./backend/
-COPY --from=builder /workspace/backend/tsconfig.json ./backend/
-
+# With HTTPS=true, cert.pem and cert.key have to be mounted in this directory
 WORKDIR /app/backend
+COPY --from=builder /app .
 
+# API_PORT decides the port, without this there is a warning about the default one of the image
+ENV ASPNETCORE_HTTP_PORTS=
 EXPOSE 3000
 
-CMD ["../node_modules/.bin/tsx", "src/server.ts"]
-
+CMD ["dotnet", "FicsitTogether.Api.dll"]
