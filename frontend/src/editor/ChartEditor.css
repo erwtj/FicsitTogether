@@ -24,10 +24,6 @@
     color: white;
 }
 
-.node-selected-by-other {
-    outline: red solid 1px;
-}
-
 .react-flow__attribution{
     background: none !important;
     margin-right: 13px;

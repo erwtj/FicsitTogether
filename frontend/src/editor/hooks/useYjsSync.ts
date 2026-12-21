@@ -1,15 +1,18 @@
 ﻿import { useEffect, useState } from "react";
 import * as Y from "yjs";
 import { YMapEvent } from "yjs";
+import { applyAwarenessUpdate } from "y-protocols/awareness";
 import { type Node, type Edge } from "@xyflow/react";
 import { mergeRemoteNodes, mergeRemoteEdges } from "../utils/remoteMerge";
 import { createUndoManager } from "../utils/undoManager";
+import type { Presence } from "../utils/presence";
 import { isModalOpen, isTypingTarget } from "../../utils/keyboardUtil";
 
 const MESSAGE_SYNC = 0;
 const MESSAGE_AWARENESS = 1;
 const MESSAGE_SYNC_STEP_1 = 2; // Client sends state vector to server
 const MESSAGE_SYNC_STEP_2 = 3; // Server sends missing updates to client
+const MESSAGE_IDENTITY = 4; // Server tells us our own name and color, as JSON
 
 interface UseYjsSyncProps {
     projectId: string;
@@ -23,6 +26,7 @@ interface UseYjsSyncProps {
     lastChangeWasRemote: React.RefObject<boolean>;
     /** Saves positions that were changed with the arrow keys, so they can be undone */
     flushNudges: () => void;
+    presence: Presence;
 }
 
 const LOCAL_ORIGIN = "local";
@@ -36,7 +40,7 @@ const SYNC_TIMEOUT_MS = 5000; // Timeout for initial sync to complete
 const CHECK_INTERVAL_MS = 15_000;
 const MAX_UNANSWERED_CHECKS = 2;
 
-export function useYjsSync({ projectId, getAccessToken, ydocRef, setNodes, setEdges, pendingPositions, flushNudges, lastChangeWasRemote }: UseYjsSyncProps) {
+export function useYjsSync({ projectId, getAccessToken, ydocRef, setNodes, setEdges, pendingPositions, flushNudges, lastChangeWasRemote, presence }: UseYjsSyncProps) {
     const [connected, setConnected] = useState(false);
 
     useEffect(() => {
@@ -96,6 +100,10 @@ export function useYjsSync({ projectId, getAccessToken, ydocRef, setNodes, setEd
         };
         doc.on("update", sendUpdate);
 
+        const awareness = presence.attach(doc, (update) => {
+            if (ws?.readyState === WebSocket.OPEN) ws.send(new Uint8Array([MESSAGE_AWARENESS, ...update]));
+        });
+
         // --- Undo/Redo Manager ---
 
         // Only undo local changes, not remote ones. Group rapid changes within 500ms into a single undo step
@@ -141,6 +149,7 @@ export function useYjsSync({ projectId, getAccessToken, ydocRef, setNodes, setEd
             if (destroyed) return;
 
             setConnected(false);
+            presence.clear();
             // Clear undo stack on disconnect to avoid confusion when server state diverges
             undoManager.clear();
             console.log("WebSocket closed.");
@@ -169,7 +178,9 @@ export function useYjsSync({ projectId, getAccessToken, ydocRef, setNodes, setEd
                 // Mark as synced - we can now send future updates
                 synced = true;
             } else if (messageType === MESSAGE_AWARENESS) {
-                // TODO: Do some shit with awareness
+                applyAwarenessUpdate(awareness, content, REMOTE_ORIGIN);
+            } else if (messageType === MESSAGE_IDENTITY) {
+                presence.setIdentity(JSON.parse(new TextDecoder().decode(content)));
             }
         };
 
@@ -238,10 +249,21 @@ export function useYjsSync({ projectId, getAccessToken, ydocRef, setNodes, setEd
 
         void connect();
 
+        // When you go to another site, browsers can keep this page frozen for the back button, with the connection open.
+        // The others would still see you. Coming back starts over, because the project can be different by then
+        const handlePageHide = () => ws?.close();
+        const handlePageShow = (event: PageTransitionEvent) => {
+            if (event.persisted) window.location.reload();
+        };
+        window.addEventListener('pagehide', handlePageHide);
+        window.addEventListener('pageshow', handlePageShow);
+
         return () => {
             destroyed = true;
             clearTimeout(reconnectTimer);
             window.removeEventListener('keydown', handleKeyDown);
+            window.removeEventListener('pagehide', handlePageHide);
+            window.removeEventListener('pageshow', handlePageShow);
             undoManager.destroy();
             nodeMap.unobserve(updateNodes);
             edgeMap.unobserve(updateEdges);
@@ -253,7 +275,7 @@ export function useYjsSync({ projectId, getAccessToken, ydocRef, setNodes, setEd
         };
         // This effect intentionally avoids depending on rapidly-changing editor refs/state.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [projectId, getAccessToken]); // DO NOT ADD setNodes, setEdges
+    }, [projectId, getAccessToken, presence]); // DO NOT ADD setNodes, setEdges
 
     return { connected };
 }

@@ -12,8 +12,9 @@ import {
     removeAwarenessStates
 } from 'y-protocols/awareness';
 import {canEditProject} from "../middlewares/directoryAccess.js";
-import {type NodeDTO, type EdgeDTO, MAX_NAME_LENGTH, MAX_DESCRIPTION_LENGTH} from "dtolib";
+import {type AwarenessIdentityDTO, type NodeDTO, type EdgeDTO, MAX_NAME_LENGTH, MAX_DESCRIPTION_LENGTH} from "dtolib";
 import {sanitizeChart} from "../utils/chartValidator.js";
+import {pickColor, rebuildAwarenessUpdate} from "../utils/awareness.js";
 
 // Data for an authenticated user connected via websocket
 interface AuthenticatedWebSocket extends WebSocket {
@@ -21,13 +22,15 @@ interface AuthenticatedWebSocket extends WebSocket {
     userToken?: DecodedToken;
     clientId: number; // Unique ID for this connection, the same user can be connected multiple times so refer to this id instead of user.id
     projectId: string;
+    identity: AwarenessIdentityDTO; // What the others in the project get to see
+    awarenessId?: number; // The id this client uses in the awareness, chosen by the client
 }
 
 // Context for a websocket connection, every existing project pool has a context describing connected clients and document data
 interface ProjectContext {
     clients: Set<AuthenticatedWebSocket>; // Client's connected to document
     doc: Y.Doc; // YDoc document data for this project (nodes, edges, metadata [name, description])
-    awareness: Awareness; // Contains online user info, selections, cursor position
+    awareness: Awareness; // Who is connected and which nodes they selected
     nextClientId: number;
     dirtySince: number | null; // Time of the first change that is not saved yet, null when everything is saved
     saveTimeout?: NodeJS.Timeout | undefined;
@@ -49,6 +52,7 @@ const MESSAGE_SYNC = 0;      // Yjs document sync
 const MESSAGE_AWARENESS = 1;  // Awareness updates
 const MESSAGE_SYNC_STEP_1 = 2; // Client sends state vector
 const MESSAGE_SYNC_STEP_2 = 3; // Server sends missing updates
+const MESSAGE_IDENTITY = 4; // Server tells a client its own name and color, as JSON
 
 
 // Removes edges of which a node is gone. This happens when someone deletes a node while someone else connects or edits
@@ -167,12 +171,20 @@ async function loadDocument(projectId: string): Promise<Y.Doc> {
     return ydoc;
 }
 
+function createAwareness(doc: Y.Doc): Awareness {
+    const awareness = new Awareness(doc);
+    // It removes clients that were silent for 30 seconds, but here the connection decides who is online
+    clearInterval(awareness._checkInterval);
+    awareness.setLocalState(null); // The server itself is not a user
+    return awareness;
+}
+
 async function createContext(projectId: string): Promise<ProjectContext> {
     const doc = await loadDocument(projectId);
     const context: ProjectContext = {
         clients: new Set<AuthenticatedWebSocket>(),
         doc: doc,
-        awareness: new Awareness(doc),
+        awareness: createAwareness(doc),
         nextClientId: 1,
         dirtySince: null,
         failedSaves: 0,
@@ -191,7 +203,32 @@ async function createContext(projectId: string): Promise<ProjectContext> {
         scheduleSave(projectId, context);
     });
 
+    type AwarenessChange = { added: number[]; updated: number[]; removed: number[] };
+    context.awareness.on('change', ({ added, updated, removed }: AwarenessChange, origin: unknown) => {
+        const update = encodeAwarenessUpdate(context.awareness, [...added, ...updated, ...removed]);
+        const message = new Uint8Array([MESSAGE_AWARENESS, ...update]);
+        context.clients.forEach((client) => {
+            if (client !== origin && client.readyState === WebSocket.OPEN) {
+                client.send(message);
+            }
+        });
+    });
+
     return context;
+}
+
+// A client can only change its own state, so it can't remove others or pretend to be them
+function handleAwarenessMessage(ws: AuthenticatedWebSocket, context: ProjectContext, content: Uint8Array) {
+    const rebuilt = rebuildAwarenessUpdate(content, ws.identity);
+    if (!rebuilt) return;
+
+    if (ws.awarenessId === undefined) {
+        if ([...context.clients].some((client) => client.awarenessId === rebuilt.awarenessId)) return;
+        ws.awarenessId = rebuilt.awarenessId;
+    }
+    if (ws.awarenessId !== rebuilt.awarenessId) return;
+
+    applyAwarenessUpdate(context.awareness, rebuilt.update, ws);
 }
 
 async function joinContext(ws: AuthenticatedWebSocket): Promise<ProjectContext> {
@@ -210,6 +247,9 @@ async function joinContext(ws: AuthenticatedWebSocket): Promise<ProjectContext> 
             if (projectContextMap.get(projectId) !== promise) continue;
 
             ws.clientId = context.nextClientId++;
+            const takenColors = new Set([...context.clients].map((client) => client.identity.color));
+            // Other users see this, so never add more of the user than the id and username
+            ws.identity = { user: { id: ws.user.id, username: ws.user.username }, color: pickColor(takenColors) };
             context.clients.add(ws);
             return context;
         } catch (error) {
@@ -222,7 +262,7 @@ async function joinContext(ws: AuthenticatedWebSocket): Promise<ProjectContext> 
 
 function leaveContext(ws: AuthenticatedWebSocket, context: ProjectContext) {
     if (!context.clients.delete(ws)) return; // Already left
-    removeAwarenessStates(context.awareness, [ws.clientId], null);
+    if (ws.awarenessId !== undefined) removeAwarenessStates(context.awareness, [ws.awarenessId], null);
 
     if (context.clients.size > 0) return;
 
@@ -335,13 +375,7 @@ export function setupWebSocketServer(server: Server) {
                 removeDanglingEdges(context.doc);
 
             } else if (messageType === MESSAGE_AWARENESS) {
-                applyAwarenessUpdate(context.awareness, content, ws.clientId);
-
-                context.clients.forEach((client) => {
-                    if (client !== ws && client.readyState === WebSocket.OPEN) {
-                        client.send(data);
-                    }
-                });
+                handleAwarenessMessage(ws, context, content);
             }
         };
         
@@ -388,6 +422,8 @@ export function setupWebSocketServer(server: Server) {
                 leaveContext(ws, context);
                 return;
             }
+
+            ws.send(new Uint8Array([MESSAGE_IDENTITY, ...new TextEncoder().encode(JSON.stringify(ws.identity))]));
 
             // Send awareness state to new client
             const awarenessUpdate = encodeAwarenessUpdate(

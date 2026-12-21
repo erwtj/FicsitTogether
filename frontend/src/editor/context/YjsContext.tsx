@@ -1,6 +1,7 @@
 ﻿import { createContext, useContext } from "react";
 import * as Y from "yjs";
 import { type Edge, type Node } from "@xyflow/react";
+import type { Presence } from "../utils/presence";
 
 export type YjsContextValue = {
     ydocRef: React.RefObject<Y.Doc | null>;
@@ -11,6 +12,7 @@ export type YjsContextValue = {
      */
     setNodes: React.Dispatch<React.SetStateAction<Node[]>>;
     setEdges: React.Dispatch<React.SetStateAction<Edge[]>>;
+    presence: Presence;
 };
 
 /**

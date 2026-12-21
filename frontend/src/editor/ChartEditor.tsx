@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useMemo, useRef } from "react";
+import {useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as Y from "yjs";
 import { Background, BackgroundVariant, Panel, ReactFlow, useEdgesState, useNodesState } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
@@ -16,6 +16,9 @@ import RecipeModal from "./components/modals/RecipeModal.tsx";
 
 import { useNodeEdgeHandlers } from "./hooks/useNodeEdgeHandlers.ts";
 import { useSelectionControls } from "./hooks/useSelectionControls.ts";
+import { useSharedSelection } from "./hooks/useSharedSelection.ts";
+import { createPresence } from "./utils/presence.ts";
+import { ConnectedUsers } from "./components/ConnectedUsers.tsx";
 import { useConnectionValidation } from "./hooks/useConnectionValidation.ts";
 import { useFactorySync } from "./hooks/useFactorySync.ts";
 import { useSloopReset } from "./hooks/useSloopReset.ts";
@@ -83,7 +86,9 @@ function ChartEditorInner({ projectId }: ChartEditorProps) {
 
     const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
     const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
-    const yjsContext = useMemo(() => ({ ydocRef, setNodes, setEdges }), [setNodes, setEdges]);
+    const [presence] = useState(createPresence);
+    const yjsContext = useMemo(() => ({ ydocRef, setNodes, setEdges, presence }), [setNodes, setEdges, presence]);
+    useSharedSelection(nodes, presence);
 
     // Add node modal stuff (spawn, auto-connect logic, etc.)
     const { show, requiredInput, requiredOutput, onDropOnCanvas, onCanvasDoubleClick, onModalSubmit } =
@@ -108,7 +113,7 @@ function ChartEditorInner({ projectId }: ChartEditorProps) {
     useFactorySync(edges as Edge<ItemEdgeData>[], nodes, setNodes, resetSloops);
 
     // Sync document using Yjs
-    const {connected} = useYjsSync({ projectId, getAccessToken, setNodes, setEdges, ydocRef, pendingPositions, flushNudges, lastChangeWasRemote });
+    const {connected} = useYjsSync({ projectId, getAccessToken, setNodes, setEdges, ydocRef, pendingPositions, flushNudges, lastChangeWasRemote, presence });
 
     // Connection validation
     const { isValidConnection } = useConnectionValidation();
@@ -197,6 +202,7 @@ function ChartEditorInner({ projectId }: ChartEditorProps) {
                     {onlyRenderVisible && <DetourEdges edges={edges as Edge<ItemEdgeData>[]}/>}
                     <Background variant={BackgroundVariant.Cross} className="bg" color="#413D46" gap={40} />
                     {clientSettings.minimapEnabled && <CanvasMiniMap className="bg-body" nodeColor={nodeColorMemo} />}
+                    <ConnectedUsers presence={presence} besideMinimap={clientSettings.minimapEnabled}/>
                     <Panel position={"top-left"} className={"h-100"} style={panelStyle}>
                         <OverviewSidePanel projectId={projectId}/>
                     </Panel>

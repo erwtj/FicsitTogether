@@ -18,10 +18,6 @@
     fill: rgba(48, 55, 58, 0.53);
 }
 
-.node-selected-by-other {
-    outline: red solid 1px;
-}
-
 .react-flow__attribution{
     background: none !important;
     margin-right: 13px;
