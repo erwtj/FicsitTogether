@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="FluentValidation.DependencyInjectionExtensions" />
+    <PackageReference Include="MediatR" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+    <PackageReference Include="YDotNet" />
+    <PackageReference Include="YDotNet.Native" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The same files the frontend uses, so the two can't disagree about the game data -->
+    <EmbeddedResource Include="..\..\..\ficlib\src\types\recipes.json" LogicalName="recipes.json" />
+    <EmbeddedResource Include="..\..\..\ficlib\src\types\buildings.json" LogicalName="buildings.json" />
+    <EmbeddedResource Include="..\..\..\ficlib\src\types\items.json" LogicalName="items.json" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="FicsitTogether.UnitTests" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/FicsitTogether.Api/FicsitTogether.Api.csproj" />
+    <Project Path="src/FicsitTogether.Core/FicsitTogether.Core.csproj" />
+    <Project Path="src/FicsitTogether.Database/FicsitTogether.Database.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/FicsitTogether.IntegrationTests/FicsitTogether.IntegrationTests.csproj" />
+    <Project Path="tests/FicsitTogether.UnitTests/FicsitTogether.UnitTests.csproj" />
+  </Folder>
+</Solution>
