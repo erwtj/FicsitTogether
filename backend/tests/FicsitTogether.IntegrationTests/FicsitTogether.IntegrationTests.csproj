@@ -16,6 +16,10 @@
     <ProjectReference Include="..\..\src\FicsitTogether.Api\FicsitTogether.Api.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="..\FicsitTogether.UnitTests\Collaboration\YjsClient.cs" Link="Collaboration\YjsClient.cs" />
+    <Compile Include="..\FicsitTogether.UnitTests\Charts\TestChart.cs" Link="TestChart.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <Using Include="NUnit.Framework" />
     <Using Include="Shouldly" />
   </ItemGroup>
