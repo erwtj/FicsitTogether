@@ -16,7 +16,7 @@ A collaborative factory planner web application for Satisfactory. FicsitTogether
 
 ## Project Structure
 
-This is a monorepo containing four main packages:
+This is a monorepo containing four main parts:
 
 ### `frontend/`
 The React-based web application that provides the user interface. Built with:
@@ -28,15 +28,17 @@ The React-based web application that provides the user interface. Built with:
 - Bootstrap for styling
 
 ### `backend/`
-The Node.js Express server that handles API requests and WebSocket connections. Features:
+The .NET 10 server that handles API requests and WebSocket connections. Features:
 - RESTful API for projects, directories, and sharing
-- WebSocket server for real-time collaboration using Yjs
-- PostgreSQL database for data persistence
+- SignalR hub for real-time collaboration using Yjs
+- PostgreSQL database for data persistence, with Entity Framework
 - Auth0 JWT authentication
-- Express rate limiting for security
+- Rate limiting of the public endpoints
+
+It has three layers: `FicsitTogether.Api` (endpoints, authentication and SignalR), `FicsitTogether.Core` (the logic, with MediatR and FluentValidation) and `FicsitTogether.Database` (Entity Framework).
 
 ### `dtolib/`
-Shared TypeScript Data Transfer Object (DTO) library used by both frontend and backend. Contains type definitions and validation schemas for API communication.
+TypeScript Data Transfer Object (DTO) library with the types and limits of the API.
 
 ### `ficlib/`
 Satisfactory game data library containing:
@@ -45,14 +47,15 @@ Satisfactory game data library containing:
 - Item and resource data
 - Game mechanics constants
 
-This library provides the foundational data for factory planning calculations.
+This library provides the foundational data for factory planning calculations. The backend uses its JSON files to check charts.
 
 ## Prerequisites
 
 - Node.js (v18 or higher recommended)
 - npm (comes with Node.js)
+- .NET 10 SDK (for backend)
 - PostgreSQL database (for backend)
-- Docker (optional, for containerized deployment)
+- Docker (optional, for containerized deployment and the integration tests)
 
 ## Setup
 
@@ -71,7 +74,7 @@ This project uses npm workspaces. Install all dependencies from the root:
 npm install
 ```
 
-This will install dependencies for all packages (frontend, backend, dtolib, and ficlib).
+This will install dependencies for all packages (frontend, dtolib, and ficlib). The packages of the backend are installed when you build it.
 
 ### 3. Environment Variables
 
@@ -88,7 +91,6 @@ AUTH0_AUDIENCE=your-auth0-audience
 AUTH0_DOMAIN=your-auth0-domain
 AUTH0_CLIENT_ID=your-auth0-client-id
 
-NODE_ENV=development
 DATABASE_URL=postgresql://username:password@localhost:5432/ficsitdb
 ```
 
@@ -138,7 +140,7 @@ This should be configured as a Post-Login Action in your Auth0 dashboard. Make s
 
 ### Build Shared Libraries
 
-Before running the frontend or backend, build the shared libraries:
+Before running the frontend, build the shared libraries:
 
 ```bash
 npm run build:lib
@@ -151,15 +153,10 @@ This builds both `ficlib` and `dtolib`.
 From the root directory:
 
 ```bash
-npm start --workspace backend
+dotnet run --project backend/src/FicsitTogether.Api
 ```
 
-Or from the backend directory:
-
-```bash
-cd backend
-npm start
-```
+Use `dotnet watch` instead of `dotnet run` to restart after every change.
 
 The backend API will be available at `http://localhost:2053`.
 
@@ -190,7 +187,11 @@ From the root directory:
 npm run build
 ```
 
-This builds all workspaces (ficlib, dtolib, frontend, and backend).
+This builds all workspaces (ficlib, dtolib, and frontend). To build the backend:
+
+```bash
+dotnet build backend
+```
 
 ### Docker Deployment
 
@@ -230,7 +231,9 @@ docker build -f frontend/Dockerfile \
 
 ### Backend Scripts
 
-- `npm start` - Start the server with tsx
+- `dotnet run --project backend/src/FicsitTogether.Api` - Start the server
+- `dotnet test backend/tests/FicsitTogether.UnitTests` - Run the unit tests
+- `dotnet test backend/tests/FicsitTogether.IntegrationTests` - Run the integration tests, which need Docker
 
 ### Library Scripts (dtolib & ficlib)
 
@@ -249,12 +252,12 @@ See `.github/workflows/deploy.yml` for the full workflow configuration.
 ## Tech Stack
 
 - **Frontend**: React, Vite, TanStack Router, React Flow, Bootstrap
-- **Backend**: Node.js, Express, PostgreSQL, WebSocket (ws)
-- **Real-time Collaboration**: Yjs, y-protocols
+- **Backend**: .NET 10, ASP.NET Core, SignalR, Entity Framework, MediatR, PostgreSQL
+- **Real-time Collaboration**: Yjs, y-protocols, YDotNet
 - **Authentication**: Auth0
 - **Database**: PostgreSQL
-- **Validation**: Zod
-- **Language**: TypeScript
+- **Validation**: Zod, FluentValidation
+- **Languages**: TypeScript, C#
 
 ## License
 
