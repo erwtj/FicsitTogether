@@ -1,11 +1,12 @@
 import { type Edge, type Node } from "@xyflow/react";
-import { getRecipe } from "ficlib";
-import { computeNodeFactor, groupEdgesBy } from "./factoryCalc";
+import { getRecipe, type Recipe } from "ficlib";
+import { groupEdgesBy, sloopFactors } from "./factoryCalc";
 import { getItemIndexFromHandleId } from "./idUtils";
 import {
     type AppNode,
     type ItemEdgeData,
     type RecipeNodeType,
+    type SloopData,
 } from "../types";
 
 type GraphPatchSet = {
@@ -107,6 +108,25 @@ function getUpstreamOrder(graph: MutableGraph, startId: string): string[] {
 }
 
 /**
+ * How much a recipe node has to take in to deliver `outputFactor`. Somersloops give a fixed amount extra, so this does
+ * not scale along. When less is needed than the buildings with Somersloops make, those are clocked down to what is
+ * needed. Otherwise the setup would no longer fit and be removed, and the node would deliver too little.
+ */
+function inputForOutput(node: RecipeNodeType, recipe: Recipe, outputFactor: number): { inputFactor: number; sloopData?: SloopData[] } {
+    if (outputFactor <= 0) return { inputFactor: 0 };
+
+    const sloops = sloopFactors(recipe, node.data.sloopData);
+    if (outputFactor >= sloops.outputFactor - 1e-9)
+        return { inputFactor: outputFactor - (sloops.outputFactor - sloops.inputFactor) };
+
+    const scale = outputFactor / sloops.outputFactor;
+    return {
+        inputFactor: sloops.inputFactor * scale,
+        sloopData: node.data.sloopData?.map(d => ({ ...d, overclockPercentage: d.overclockPercentage * scale })),
+    };
+}
+
+/**
  * Scales one recipe node to the demand on its outputs and passes the resulting demand on to its inputs.
  * `demanded` holds the edges whose throughput was set by the node they deliver to.
  */
@@ -141,15 +161,13 @@ function updateRecipeNode(graph: MutableGraph, node: RecipeNodeType, demanded: S
         distributeOverEdges(graph, handleEdges, output.amount * craftsPerMinute * desiredOutputFactor);
     });
 
-    const currentFactor = computeNodeFactor(recipe, node.data.sloopData, incomingEdges, outgoingEdges);
-    const desiredInputFactor = currentFactor.outputFactor > 0
-        ? currentFactor.inputFactor * (desiredOutputFactor / currentFactor.outputFactor)
-        : desiredOutputFactor;
+    const { inputFactor, sloopData } = inputForOutput(node, recipe, desiredOutputFactor);
+    if (sloopData) graph.nodePatches[node.id] = { sloopData };
 
     recipe.input.forEach((input, index) => {
         const handleId = `${node.id}-input-handle-${index}`;
         const handleEdges = incomingEdges.filter((edge) => edge.targetHandle === handleId);
-        const total = input.amount * craftsPerMinute * desiredInputFactor;
+        const total = input.amount * craftsPerMinute * inputFactor;
 
         // In a loop, a byproduct can come back from a node that was already handled. That amount is what it is,
         // the other edges have to deliver the rest

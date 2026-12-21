@@ -5,26 +5,28 @@ import {getItemIndexFromHandleId} from "./idUtils.ts";
 import {roundTo4Decimals} from "../../utils/throughputUtil.ts";
 
 // ─── Slooping Calculations ─────────────────────────────────────────────────────────────
+/**
+ * What the buildings with Somersloops do together, as factors: how much they take in and how much they deliver.
+ * The difference is a fixed bonus, it does not grow with the rest of the node.
+ */
+export function sloopFactors(recipe: Recipe, sloopData: SloopData[] = []): NodeFactor {
+    const somersloopsNeeded = getBuilding(recipe.producedIn)?.somersloopsNeeded ?? 1;
+    return {
+        inputFactor: sloopData.reduce((sum, d) => sum + d.overclockPercentage, 0) / 100,
+        outputFactor: sloopData.reduce((sum, d) => sum + (1 + d.sloopAmount / somersloopsNeeded) * d.overclockPercentage, 0) / 100,
+    };
+}
+
 function inputBasedSloopingFactor(
     recipe: Recipe,
     sloopData: SloopData[],
     incomingEdges: Edge<ItemEdgeData>[],
 ): NodeFactor {
-    const building = getBuilding(recipe.producedIn);
-    const somersloopsNeeded = building?.somersloopsNeeded ?? 1;
+    const { inputFactor } = inputBasedFactor(recipe, incomingEdges);
+    if (inputFactor <= 0) return { inputFactor: 0, outputFactor: 0 };
 
-    const inputFactor = inputBasedFactor(recipe, incomingEdges);
-    const totalOverclockPercentage = sloopData.reduce((sum, data) => sum + data.overclockPercentage, 0);
-    const missingInputFactor = inputFactor.inputFactor - (totalOverclockPercentage / 100);
-
-    const totalEffectivePercentage = sloopData.reduce((sum, data) => sum + ((1 + (data.sloopAmount / somersloopsNeeded)) * data.overclockPercentage), 0);
-    const outputFactor = totalEffectivePercentage > 0 ? totalEffectivePercentage / 100 : 1;
-
-    if (inputFactor.inputFactor < 0 || outputFactor + missingInputFactor < 0) {
-        return { inputFactor: 0, outputFactor: 0 };
-    }
-
-    return { inputFactor: inputFactor.inputFactor, outputFactor: outputFactor + missingInputFactor };
+    const sloops = sloopFactors(recipe, sloopData);
+    return { inputFactor, outputFactor: inputFactor + (sloops.outputFactor - sloops.inputFactor) };
 }
 
 function outputBasedSloopingFactor(
@@ -32,38 +34,21 @@ function outputBasedSloopingFactor(
     sloopData: SloopData[],
     outgoingEdges: Edge<ItemEdgeData>[],
 ): NodeFactor {
-    const building = getBuilding(recipe.producedIn);
-    const somersloopsNeeded = building?.somersloopsNeeded ?? 1;
+    const { outputFactor } = outputBasedFactor(recipe, outgoingEdges);
+    const sloops = sloopFactors(recipe, sloopData);
+    const inputFactor = outputFactor - (sloops.outputFactor - sloops.inputFactor);
+    if (inputFactor < 0) return { inputFactor: 0, outputFactor: 0 };
 
-    const outputFactor = outputBasedFactor(recipe, outgoingEdges);
-    const totalEffectivePercentage = sloopData.reduce((sum, data) => sum + ((1 + (data.sloopAmount / somersloopsNeeded)) * data.overclockPercentage), 0);
-    const missingOutputFactor = outputFactor.outputFactor - (totalEffectivePercentage / 100);
-
-    const totalOverclockPercentage = sloopData.reduce((sum, data) => sum + data.overclockPercentage, 0);
-    const inputFactor = totalOverclockPercentage > 0 ? totalOverclockPercentage / 100 : 1;
-
-    if (inputFactor + missingOutputFactor < 0 || outputFactor.outputFactor < 0) {
-        return { inputFactor: 0, outputFactor: 0 };
-    }
-
-    return { inputFactor: inputFactor + missingOutputFactor, outputFactor: outputFactor.outputFactor };
+    return { inputFactor, outputFactor };
 }
 
 function emptySloopingFactor(
     recipe: Recipe,
     sloopData: SloopData[]
 ): NodeFactor {
-    const building = getBuilding(recipe.producedIn);
-    const somersloopsNeeded = building?.somersloopsNeeded ?? 1;
-    const totalOverclockPercentage = sloopData.reduce((sum, data) => sum + data.overclockPercentage, 0);
-    const totalEffectivePercentage = sloopData.reduce((sum, data) => sum + ((1 + (data.sloopAmount / somersloopsNeeded)) * data.overclockPercentage), 0);
-    const inputFactor = totalOverclockPercentage > 0 ? totalOverclockPercentage / 100 : 1;
-    const outputFactor = totalEffectivePercentage > 0 ? totalEffectivePercentage / 100 : 1;
-
-    return { inputFactor: inputFactor, outputFactor: outputFactor };
+    const { inputFactor, outputFactor } = sloopFactors(recipe, sloopData);
+    return { inputFactor: inputFactor || 1, outputFactor: outputFactor || 1 };
 }
-
-
 
 // ─── Main export ─────────────────────────────────────────────────────────────
 /**
