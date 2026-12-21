@@ -12,8 +12,8 @@ public sealed class DirectoryAncestry(IReadOnlyList<ProjectDirectory> directorie
 
     public bool Exists => directories.Count > 0;
 
-    /// <summary>How many levels the directory is below the root directory, which is at 0 itself.</summary>
-    public int Depth => Math.Max(0, directories.Count - 1);
+    /// <summary>How many directories are above it, without counting the root directory.</summary>
+    public int Depth => Math.Max(0, directories.Count(directory => !directory.IsRoot) - 1);
 
     public bool IsPublic => directories.Any(directory => directory.Public);
 
