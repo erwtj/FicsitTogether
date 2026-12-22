@@ -34,7 +34,7 @@ dotnet test backend/tests/FicsitTogether.UnitTests --filter "Name~Nonsense_becom
 
 Environment files are `backend/.env` and `frontend/.env.development`; see the README for the base variables and Auth0 setup. The backend also reads `AUTH0_MGMT_CLIENT_ID`/`AUTH0_MGMT_CLIENT_SECRET` (account deletion), `TRUST_PROXY`, `PUBLIC_RATE_LIMIT_*`, `SEQ_URL` and `SEQ_API_KEY`. `VITE_WS_URL` is the address without a path, `getHubUrl` adds the rest.
 
-Pushing to `main` publishes the `:latest` production Docker images (`.github/workflows/deploy.yml`). Development happens on `dev`.
+Pushing to `main` runs all tests and then publishes the `:latest` production Docker images (`.github/workflows/deploy.yml`). Development happens on `dev`.
 
 ## Architecture
 

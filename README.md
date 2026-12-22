@@ -254,9 +254,10 @@ docker build -f frontend/Dockerfile \
 
 The project uses GitHub Actions for automated deployment. On push to the `main` branch:
 
-1. Builds Docker images for both frontend and backend
-2. Pushes images to Docker Hub
-3. Uses GitHub Actions cache for faster builds
+1. Runs the tests of the backend and the frontend, and stops when one fails
+2. Builds Docker images for both frontend and backend
+3. Pushes images to Docker Hub
+4. Uses GitHub Actions cache for faster builds
 
 See `.github/workflows/deploy.yml` for the full workflow configuration.
 
