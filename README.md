@@ -34,6 +34,7 @@ The .NET 10 server that handles API requests and WebSocket connections. Features
 - PostgreSQL database for data persistence, with Entity Framework
 - Auth0 JWT authentication
 - Rate limiting of the public endpoints
+- Structured logs, optionally in Seq
 
 It has three layers: `FicsitTogether.Api` (endpoints, authentication and SignalR), `FicsitTogether.Core` (the logic, with MediatR and FluentValidation) and `FicsitTogether.Database` (Entity Framework).
 
@@ -93,6 +94,8 @@ AUTH0_CLIENT_ID=your-auth0-client-id
 
 DATABASE_URL=postgresql://username:password@localhost:5432/ficsitdb
 ```
+
+To send the logs to [Seq](https://datalust.co/seq), set `SEQ_URL` and, if your server needs one, `SEQ_API_KEY`. During development `SEQ_URL` is `http://localhost:5341` by default. Without `SEQ_URL` the logs only go to the console.
 
 #### Frontend Environment Variables
 
@@ -159,6 +162,14 @@ dotnet run --project backend/src/FicsitTogether.Api
 Use `dotnet watch` instead of `dotnet run` to restart after every change.
 
 The backend API will be available at `http://localhost:2053`.
+
+#### Logs
+
+`backend/docker-compose.yml` contains a Seq server for development. It only starts after you accept [its license](https://datalust.co/eula), by adding `SEQ_ACCEPT_EULA=Y` to `backend/.env`. Then run this and open `http://localhost:5341`:
+
+```bash
+docker compose -f backend/docker-compose.yml up -d seq
+```
 
 ### Run the Frontend
 

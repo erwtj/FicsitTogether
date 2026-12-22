@@ -4,6 +4,7 @@ using FicsitTogether.Core.Common;
 using FicsitTogether.Core.Directories;
 using FicsitTogether.Core.Entities;
 using FluentValidation.TestHelper;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace FicsitTogether.UnitTests.Directories;
 
@@ -24,7 +25,8 @@ public class CreateDirectoryTests
         _directories.GetAncestryAsync(_parent.Id, Arg.Any<CancellationToken>()).Returns(new DirectoryAncestry(path));
 
     private Task<DirectoryDto> CreateAsync() =>
-        new CreateDirectoryHandler(_directories).Handle(new CreateDirectoryCommand(_parent.Id, "Iron"), CancellationToken.None);
+        new CreateDirectoryHandler(_directories, _owner.AsCurrent(), NullLogger<CreateDirectoryHandler>.Instance)
+            .Handle(new CreateDirectoryCommand(_parent.Id, "Iron"), CancellationToken.None);
 
     [Test]
     public async Task It_belongs_to_the_owner_of_the_parent()

@@ -1,0 +1,16 @@
+<Project>
+  <!--
+    Shows XLogger.cs below X.cs in the solution explorer. Handlers are in the file of their request, so XHandlerLogger.cs is
+    below X.cs. Not in Directory.Build.props, because there are no Compile items yet when that is read.
+  -->
+  <ItemGroup>
+    <Compile Update="**\*Logger.cs">
+      <ParentFile>$([System.Text.RegularExpressions.Regex]::Replace('%(Filename)', 'Logger$', '.cs'))</ParentFile>
+      <HandlerParentFile>$([System.Text.RegularExpressions.Regex]::Replace('%(Filename)', 'HandlerLogger$', '.cs'))</HandlerParentFile>
+    </Compile>
+    <Compile Update="**\*Logger.cs">
+      <DependentUpon Condition="Exists('%(RootDir)%(Directory)%(ParentFile)')">%(ParentFile)</DependentUpon>
+      <DependentUpon Condition="Exists('%(RootDir)%(Directory)%(HandlerParentFile)')">%(HandlerParentFile)</DependentUpon>
+    </Compile>
+  </ItemGroup>
+</Project>

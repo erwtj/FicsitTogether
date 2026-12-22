@@ -2,6 +2,7 @@ using FicsitTogether.Core.Abstractions;
 using FicsitTogether.Core.Common;
 using FluentValidation;
 using MediatR;
+using Microsoft.Extensions.Logging;
 
 namespace FicsitTogether.Core.Projects;
 
@@ -13,8 +14,12 @@ internal sealed class SetProjectPublicValidator : AbstractValidator<SetProjectPu
         RuleFor(command => command.IsPublic).NotNull().WithMessage("isPublic field is required");
 }
 
-internal sealed class SetProjectPublicHandler(IProjectRepository projects) : IRequestHandler<SetProjectPublicCommand>
+internal sealed class SetProjectPublicHandler(IProjectRepository projects, ICurrentUser currentUser, ILogger<SetProjectPublicHandler> logger)
+    : IRequestHandler<SetProjectPublicCommand>
 {
-    public Task Handle(SetProjectPublicCommand request, CancellationToken cancellationToken) =>
-        projects.SetPublicAsync(request.ProjectId, request.IsPublic!.Value, cancellationToken);
+    public async Task Handle(SetProjectPublicCommand request, CancellationToken cancellationToken)
+    {
+        await projects.SetPublicAsync(request.ProjectId, request.IsPublic!.Value, cancellationToken);
+        logger.ProjectVisibilityChanged(currentUser.User.Id, request.ProjectId, request.IsPublic.Value);
+    }
 }

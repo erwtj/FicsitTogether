@@ -3,6 +3,7 @@ using FicsitTogether.Core.Common;
 using FicsitTogether.Core.Entities;
 using FluentValidation;
 using MediatR;
+using Microsoft.Extensions.Logging;
 
 namespace FicsitTogether.Core.Directories;
 
@@ -18,7 +19,8 @@ internal sealed class CreateDirectoryValidator : AbstractValidator<CreateDirecto
     }
 }
 
-internal sealed class CreateDirectoryHandler(IDirectoryRepository directories) : IRequestHandler<CreateDirectoryCommand, DirectoryDto>
+internal sealed class CreateDirectoryHandler(IDirectoryRepository directories, ICurrentUser currentUser, ILogger<CreateDirectoryHandler> logger)
+    : IRequestHandler<CreateDirectoryCommand, DirectoryDto>
 {
     public async Task<DirectoryDto> Handle(CreateDirectoryCommand request, CancellationToken cancellationToken)
     {
@@ -44,6 +46,7 @@ internal sealed class CreateDirectoryHandler(IDirectoryRepository directories) :
             Name = request.Name!,
         };
         await directories.CreateAsync(directory, cancellationToken);
+        logger.DirectoryCreated(currentUser.User.Id, directory.Id, directory.ParentDirectoryId);
 
         return new DirectoryDto(directory.Id, directory.Name, ownerId.ToString(), directory.ParentDirectoryId, directory.Public);
     }

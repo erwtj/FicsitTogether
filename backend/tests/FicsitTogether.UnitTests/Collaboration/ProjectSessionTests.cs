@@ -60,9 +60,14 @@ public class ProjectSessionTests
             _saves.Enqueue(new Save(call.ArgAt<string>(1), call.ArgAt<string>(2), call.Arg<ChartData>()));
         });
 
+        _sessions = CreateManager(_time);
+    }
+
+    private ProjectSessionManager CreateManager(TimeProvider time)
+    {
         var services = new ServiceCollection().AddScoped(_ => _projects).BuildServiceProvider();
-        _sessions = new ProjectSessionManager(
-            services.GetRequiredService<IServiceScopeFactory>(), _broadcaster, new ChartSanitizer(), _time, NullLogger<ProjectSessionManager>.Instance);
+        return new ProjectSessionManager(
+            services.GetRequiredService<IServiceScopeFactory>(), _broadcaster, new ChartSanitizer(), time, NullLoggerFactory.Instance);
     }
 
     private Task<ProjectConnection> JoinAsync(string connectionId = "a") => _sessions.JoinAsync(_projectId, connectionId, _user);
@@ -147,6 +152,22 @@ public class ProjectSessionTests
         save.Name.ShouldBe("Copper");
         save.Chart.Nodes.Count.ShouldBe(2);
         save.Chart.Edges.Count.ShouldBe(1);
+    }
+
+    [Test]
+    public async Task Saving_is_not_part_of_the_request_of_whoever_opened_the_project()
+    {
+        _sessions = CreateManager(TimeProvider.System); // Timers of the fake one never remember where they were made
+        var request = new AsyncLocal<string?> { Value = "a" };
+        string? whileSaving = "never saved";
+        _whileSaving = () => { whileSaving = request.Value; return Task.CompletedTask; };
+        var connection = await JoinAsync();
+
+        connection.Update(Editor(connection).Set("metadata", "name", "Copper"));
+        connection.Leave();
+
+        await SavedAsync(1);
+        whileSaving.ShouldBeNull();
     }
 
     [Test]

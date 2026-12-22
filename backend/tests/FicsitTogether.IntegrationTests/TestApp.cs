@@ -38,7 +38,7 @@ internal sealed class TestApp(string database, params (string Key, string Value)
         builder.UseSetting("PUBLIC_RATE_LIMIT_MAX_REQUESTS", "100000");
         foreach (var (key, value) in settings) builder.UseSetting(key, value);
 
-        builder.ConfigureLogging(logging => logging.ClearProviders());
+        if (settings.All(setting => setting.Key != "SEQ_URL")) builder.ConfigureLogging(logging => logging.ClearProviders());
         builder.ConfigureTestServices(services =>
         {
             services.Replace(ServiceDescriptor.Singleton<IIdentityProvider>(Auth0));
@@ -80,8 +80,11 @@ internal sealed class FakeIdentityProvider : IIdentityProvider
 {
     public ConcurrentBag<string> Deleted { get; } = [];
 
+    public bool IsDown { get; set; }
+
     public Task DeleteUserAsync(string auth0Id, CancellationToken cancellationToken)
     {
+        if (IsDown) throw new HttpRequestException("Auth0 is down");
         Deleted.Add(auth0Id);
         return Task.CompletedTask;
     }

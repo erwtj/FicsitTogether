@@ -2,6 +2,7 @@ using FicsitTogether.Core.Abstractions;
 using FicsitTogether.Core.Common;
 using FluentValidation;
 using MediatR;
+using Microsoft.Extensions.Logging;
 
 namespace FicsitTogether.Core.Directories;
 
@@ -19,7 +20,11 @@ internal sealed class ShareDirectoryValidator : AbstractValidator<ShareDirectory
             .MaximumLength(MaxUsernameLength).WithMessage("Username is too long");
 }
 
-internal sealed class ShareDirectoryHandler(IDirectoryRepository directories, IUserRepository users, ICurrentUser currentUser)
+internal sealed class ShareDirectoryHandler(
+    IDirectoryRepository directories,
+    IUserRepository users,
+    ICurrentUser currentUser,
+    ILogger<ShareDirectoryHandler> logger)
     : IRequestHandler<ShareDirectoryCommand>
 {
     public async Task Handle(ShareDirectoryCommand request, CancellationToken cancellationToken)
@@ -37,5 +42,6 @@ internal sealed class ShareDirectoryHandler(IDirectoryRepository directories, IU
             throw new BadRequestException("Directory is already shared with this user.");
 
         await directories.ShareAsync(request.DirectoryId, user.Id, cancellationToken);
+        logger.DirectoryShared(currentUser.User.Id, request.DirectoryId, user.Id);
     }
 }

@@ -10,7 +10,7 @@ internal sealed class TimingMiddleware(RequestDelegate next, ILogger<TimingMiddl
         var start = Stopwatch.GetTimestamp();
         context.Response.OnCompleted(() =>
         {
-            logger.LogInformation("{Method} {Path} → {Status} in {Time:F1}ms",
+            logger.RequestHandled(
                 context.Request.Method, context.Request.Path, context.Response.StatusCode, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
             return Task.CompletedTask;
         });

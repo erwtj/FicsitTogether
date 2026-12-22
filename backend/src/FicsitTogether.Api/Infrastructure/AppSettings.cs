@@ -22,6 +22,10 @@ public sealed record AppSettings
     public required TimeSpan PublicRateLimitWindow { get; init; }
     public required int PublicRateLimitMaxRequests { get; init; }
 
+    /// <summary>The Seq server that gets the logs. Without it they only go to the console.</summary>
+    public required string? SeqUrl { get; init; }
+    public required string? SeqApiKey { get; init; }
+
     public string Auth0Issuer => $"https://{Auth0Domain}/";
 
     public static AppSettings Read(IConfiguration configuration)
@@ -42,6 +46,8 @@ public sealed record AppSettings
             TrustProxy = configuration["TRUST_PROXY"],
             PublicRateLimitWindow = TimeSpan.FromMilliseconds(Positive("PUBLIC_RATE_LIMIT_WINDOW_MS", 60_000)),
             PublicRateLimitMaxRequests = Positive("PUBLIC_RATE_LIMIT_MAX_REQUESTS", 100),
+            SeqUrl = configuration["SEQ_URL"],
+            SeqApiKey = configuration["SEQ_API_KEY"],
         };
     }
 }

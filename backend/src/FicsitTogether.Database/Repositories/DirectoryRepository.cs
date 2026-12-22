@@ -101,8 +101,8 @@ internal sealed class DirectoryRepository(AppDbContext db) : IDirectoryRepositor
         await db.SaveChangesAsync(cancellationToken);
     }
 
-    public Task UnshareAsync(Guid directoryId, Guid userId, CancellationToken cancellationToken) =>
-        Shares(directoryId, userId).ExecuteDeleteAsync(cancellationToken);
+    public async Task<bool> UnshareAsync(Guid directoryId, Guid userId, CancellationToken cancellationToken) =>
+        await Shares(directoryId, userId).ExecuteDeleteAsync(cancellationToken) > 0;
 
     /// <summary>A root directory is its own parent, but not its own child.</summary>
     private IQueryable<ProjectDirectory> Children(Guid parentId) =>

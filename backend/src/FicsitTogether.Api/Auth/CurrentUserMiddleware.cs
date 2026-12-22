@@ -30,13 +30,14 @@ internal sealed class CurrentUserMiddleware(
             }
             catch (Exception exception) when (!context.RequestAborted.IsCancellationRequested)
             {
-                logger.LogError(exception, "Could not find or create the user");
+                logger.UserLookupFailed(exception);
                 context.Response.StatusCode = StatusCodes.Status500InternalServerError;
                 await context.Response.WriteAsJsonAsync(new ErrorResponse("Failed to attach user"));
                 return;
             }
         }
 
+        using var scope = context.GetUser() is { } user ? logger.BeginUserScope(user.Id) : null;
         await next(context);
     }
 

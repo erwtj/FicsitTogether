@@ -35,7 +35,7 @@ internal sealed class ProjectSession
     private readonly Action<ProjectSession> _onClosed;
     private readonly ChartSanitizer _sanitizer;
     private readonly TimeProvider _time;
-    private readonly ILogger _logger;
+    private readonly ILogger<ProjectSession> _logger;
     private readonly ITimer _saveTimer;
 
     private DateTimeOffset? _dirtySince; // Time of the first change that is not saved yet, null when everything is saved
@@ -54,7 +54,7 @@ internal sealed class ProjectSession
         Action<ProjectSession> onClosed,
         ChartSanitizer sanitizer,
         TimeProvider time,
-        ILogger logger)
+        ILogger<ProjectSession> logger)
     {
         _projectId = projectId;
         _broadcaster = broadcaster;
@@ -64,6 +64,9 @@ internal sealed class ProjectSession
         _time = time;
         _logger = logger;
         _document = new ProjectDocument(project);
+
+        // Otherwise the timer remembers who opened the project first, and every save would be logged as part of their request
+        using var _ = ExecutionContext.SuppressFlow();
         _saveTimer = time.CreateTimer(_ => _ = SaveAsync(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     }
 
@@ -77,6 +80,7 @@ internal sealed class ProjectSession
             var color = ConnectionColor.Pick(_connections.Select(other => other.Identity.Color).ToHashSet());
             var connection = new ProjectConnection(this, connectionId, new AwarenessIdentity(new MinimalUserDto(user.Id, user.Username), color));
             _connections.Add(connection);
+            _logger.EditorJoined(user.Id, _projectId, _connections.Count);
 
             _broadcaster.SendIdentity(connectionId, connection.Identity);
             _broadcaster.SendAwareness([connectionId], _awareness.EncodeAll());
@@ -89,6 +93,7 @@ internal sealed class ProjectSession
         lock (_lock)
         {
             if (!_connections.Remove(connection)) return;
+            _logger.EditorLeft(connection.Identity.User.Id, _projectId, _connections.Count);
 
             if (connection.AwarenessId is { } id && _awareness.Remove(id) is { } update)
                 _broadcaster.SendAwareness(ConnectionIds(), update);
@@ -213,8 +218,7 @@ internal sealed class ProjectSession
             var chart = _sanitizer.Sanitize(content.Nodes, content.Edges);
             if (chart.Nodes.Count != content.Nodes.Count || chart.Edges.Count != content.Edges.Count)
             {
-                _logger.LogWarning("Project {ProjectId}: {Nodes} nodes and {Edges} edges are invalid and were not saved",
-                    _projectId, content.Nodes.Count - chart.Nodes.Count, content.Edges.Count - chart.Edges.Count);
+                _logger.InvalidContentSkipped(_projectId, content.Nodes.Count - chart.Nodes.Count, content.Edges.Count - chart.Edges.Count);
             }
 
             using var timeout = new CancellationTokenSource(SaveTimeout, _time);
@@ -226,15 +230,16 @@ internal sealed class ProjectSession
                 timeout.Token);
 
             Volatile.Write(ref _failedSaves, 0);
+            _logger.ProjectSaved(_projectId, chart.Nodes.Count, chart.Edges.Count);
         }
         catch (Exception exception)
         {
-            _logger.LogError(exception, "Could not save project {ProjectId}, will try again", _projectId);
             lock (_lock)
             {
                 _dirtySince ??= _time.GetUtcNow();
                 _failedSaves++;
             }
+            _logger.SaveFailed(exception, _projectId, _failedSaves);
         }
 
         lock (_lock)

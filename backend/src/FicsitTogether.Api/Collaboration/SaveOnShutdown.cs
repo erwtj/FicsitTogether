@@ -15,7 +15,7 @@ internal sealed class SaveOnShutdown(ProjectSessionManager sessions, IHostApplic
         // Starts together with closing the connections, instead of after it
         lifetime.ApplicationStopping.Register(() =>
         {
-            logger.LogInformation("Stopping, saving open projects");
+            logger.Stopping();
             _saving = sessions.StopAsync(CancellationToken.None);
         });
         return Task.CompletedTask;

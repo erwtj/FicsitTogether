@@ -4,6 +4,7 @@ using FicsitTogether.Core.Common;
 using FicsitTogether.Core.Entities;
 using FluentValidation;
 using MediatR;
+using Microsoft.Extensions.Logging;
 
 namespace FicsitTogether.Core.Projects;
 
@@ -19,7 +20,11 @@ internal sealed class CreateProjectValidator : AbstractValidator<CreateProjectCo
     }
 }
 
-internal sealed class CreateProjectHandler(IProjectRepository projects, ProjectLimits limits, ICurrentUser currentUser)
+internal sealed class CreateProjectHandler(
+    IProjectRepository projects,
+    ProjectLimits limits,
+    ICurrentUser currentUser,
+    ILogger<CreateProjectHandler> logger)
     : IRequestHandler<CreateProjectCommand, ProjectDto>
 {
     public async Task<ProjectDto> Handle(CreateProjectCommand request, CancellationToken cancellationToken)
@@ -38,6 +43,7 @@ internal sealed class CreateProjectHandler(IProjectRepository projects, ProjectL
             Chart = ChartData.Empty.ToJson(),
         };
         await projects.CreateAsync(project, cancellationToken);
+        logger.ProjectCreated(currentUser.User.Id, project.Id, project.DirectoryId);
 
         return new ProjectDto(project.Id, project.DirectoryId, project.Name, project.Description, project.Public);
     }

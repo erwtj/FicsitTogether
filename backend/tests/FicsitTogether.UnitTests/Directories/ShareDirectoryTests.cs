@@ -2,6 +2,7 @@ using FicsitTogether.Core.Abstractions;
 using FicsitTogether.Core.Common;
 using FicsitTogether.Core.Directories;
 using FicsitTogether.Core.Entities;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace FicsitTogether.UnitTests.Directories;
 
@@ -17,7 +18,8 @@ public class ShareDirectoryTests
     public void SetUp() => _users.GetByUsernameAsync("friend", Arg.Any<CancellationToken>()).Returns(_friend);
 
     private Task ShareAsync(Guid directoryId, string username) =>
-        new ShareDirectoryHandler(_directories, _users, _owner.AsCurrent()).Handle(new ShareDirectoryCommand(directoryId, username), CancellationToken.None);
+        new ShareDirectoryHandler(_directories, _users, _owner.AsCurrent(), NullLogger<ShareDirectoryHandler>.Instance)
+            .Handle(new ShareDirectoryCommand(directoryId, username), CancellationToken.None);
 
     [Test]
     public async Task It_is_shared_with_the_user_with_that_name()

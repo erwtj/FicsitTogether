@@ -1,6 +1,7 @@
 using FicsitTogether.Core.Abstractions;
 using FicsitTogether.Core.Entities;
 using MediatR;
+using Microsoft.Extensions.Logging;
 
 namespace FicsitTogether.Core.Users;
 
@@ -8,7 +9,8 @@ namespace FicsitTogether.Core.Users;
 /// <param name="Username">The name in Auth0, if the token contains it.</param>
 public sealed record GetOrCreateUserCommand(string Auth0Id, string? Username) : IRequest<User>;
 
-internal sealed class GetOrCreateUserHandler(IUserRepository users) : IRequestHandler<GetOrCreateUserCommand, User>
+internal sealed class GetOrCreateUserHandler(IUserRepository users, ILogger<GetOrCreateUserHandler> logger)
+    : IRequestHandler<GetOrCreateUserCommand, User>
 {
     public async Task<User> Handle(GetOrCreateUserCommand request, CancellationToken cancellationToken)
     {
@@ -33,7 +35,7 @@ internal sealed class GetOrCreateUserHandler(IUserRepository users) : IRequestHa
         };
 
         // The editor sends several requests at once, so another one can be first. Then that user is the right one
-        await users.TryCreateAsync(user, rootDirectory, cancellationToken);
+        if (await users.TryCreateAsync(user, rootDirectory, cancellationToken)) logger.UserCreated(userId);
 
         return await users.GetByAuth0IdAsync(request.Auth0Id, cancellationToken)
             ?? throw new InvalidOperationException("Could not create the user, the username is already taken by another login.");

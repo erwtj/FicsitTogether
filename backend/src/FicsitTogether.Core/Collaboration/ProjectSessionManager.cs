@@ -16,11 +16,12 @@ public sealed class ProjectSessionManager(
     IProjectBroadcaster broadcaster,
     ChartSanitizer sanitizer,
     TimeProvider time,
-    ILogger<ProjectSessionManager> logger)
+    ILoggerFactory loggers)
 {
     // Contains the task, so clients that connect while the project is still loading share one session. A session stays in here
     // until everything is saved. Someone who joins in the meantime gets the live document, the database can still have old data
     private readonly ConcurrentDictionary<Guid, Lazy<Task<ProjectSession>>> _sessions = new();
+    private readonly ILogger<ProjectSession> _sessionLogger = loggers.CreateLogger<ProjectSession>();
     private volatile bool _stopping;
 
     internal int OpenProjects => _sessions.Count;
@@ -73,7 +74,7 @@ public sealed class ProjectSessionManager(
         await using var scope = scopes.CreateAsyncScope();
         var project = await scope.ServiceProvider.GetRequiredService<IProjectRepository>().GetWithChartAsync(projectId, CancellationToken.None);
 
-        return new ProjectSession(projectId, project, broadcaster, SaveAsync, _ => _sessions.TryRemove(projectId, out Lazy<Task<ProjectSession>>? _), sanitizer, time, logger);
+        return new ProjectSession(projectId, project, broadcaster, SaveAsync, _ => _sessions.TryRemove(projectId, out Lazy<Task<ProjectSession>>? _), sanitizer, time, _sessionLogger);
     }
 
     private async Task SaveAsync(Guid projectId, string name, string description, ChartData chart, CancellationToken cancellationToken)

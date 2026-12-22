@@ -1,4 +1,5 @@
 using System.Text.Json;
+using FicsitTogether.Api.Auth;
 using FicsitTogether.Core.Common;
 using FluentValidation;
 using Microsoft.AspNetCore.Diagnostics;
@@ -13,7 +14,8 @@ internal sealed class ExceptionHandler(IHostEnvironment environment, ILogger<Exc
         if (context.RequestAborted.IsCancellationRequested) return true; // Nobody is waiting for an answer anymore
 
         var (status, body) = ToResponse(exception);
-        if (status == StatusCodes.Status500InternalServerError) logger.LogError(exception, "Unexpected error");
+        if (status == StatusCodes.Status500InternalServerError)
+            logger.UnexpectedError(exception, context.Request.Method, context.Request.Path, context.GetUser()?.Id);
 
         context.Response.StatusCode = status;
         await context.Response.WriteAsJsonAsync(body, body.GetType(), cancellationToken);

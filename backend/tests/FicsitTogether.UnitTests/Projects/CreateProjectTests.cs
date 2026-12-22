@@ -8,6 +8,7 @@ using FicsitTogether.Core.Common;
 using FicsitTogether.Core.Entities;
 using FicsitTogether.Core.Projects;
 using FicsitTogether.UnitTests.Charts;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace FicsitTogether.UnitTests.Projects;
 
@@ -30,12 +31,13 @@ public class CreateProjectTests
     private ProjectLimits ProjectLimits => new(_directories, _projects);
 
     private Task<ProjectDto> CreateAsync(Guid directoryId) =>
-        new CreateProjectHandler(_projects, ProjectLimits, _user.AsCurrent()).Handle(new CreateProjectCommand(directoryId, "Iron", "Plates"), CancellationToken.None);
+        new CreateProjectHandler(_projects, ProjectLimits, _user.AsCurrent(), NullLogger<CreateProjectHandler>.Instance)
+            .Handle(new CreateProjectCommand(directoryId, "Iron", "Plates"), CancellationToken.None);
 
     private Task<ProjectDto> UploadAsync(Guid directoryId, JsonObject chart)
     {
         var file = new JsonObject { ["name"] = "Iron", ["description"] = "Plates", ["chart"] = chart };
-        return new UploadProjectHandler(_projects, ProjectLimits, new ChartSanitizer(), _user.AsCurrent())
+        return new UploadProjectHandler(_projects, ProjectLimits, new ChartSanitizer(), _user.AsCurrent(), NullLogger<UploadProjectHandler>.Instance)
             .Handle(new UploadProjectCommand(directoryId, Encoding.UTF8.GetBytes(file.ToJsonString())), CancellationToken.None);
     }
 

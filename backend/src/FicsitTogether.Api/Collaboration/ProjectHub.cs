@@ -68,7 +68,7 @@ public sealed class ProjectHub(ProjectSessionManager sessions, ILogger<ProjectHu
         }
         catch (Exception exception)
         {
-            logger.LogWarning(exception, "Invalid message from connection {ConnectionId}", Context.ConnectionId);
+            logger.InvalidMessage(exception, Context.ConnectionId);
             Context.Abort();
         }
     }

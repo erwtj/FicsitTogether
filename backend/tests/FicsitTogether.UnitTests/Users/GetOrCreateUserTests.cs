@@ -1,6 +1,7 @@
 using FicsitTogether.Core.Abstractions;
 using FicsitTogether.Core.Entities;
 using FicsitTogether.Core.Users;
+using Microsoft.Extensions.Logging.Testing;
 
 namespace FicsitTogether.UnitTests.Users;
 
@@ -10,8 +11,10 @@ public class GetOrCreateUserTests
 
     private readonly IUserRepository _users = Substitute.For<IUserRepository>();
 
+    private readonly FakeLogger<GetOrCreateUserHandler> _logger = new();
+
     private Task<User> GetAsync(string? username = "pioneer") =>
-        new GetOrCreateUserHandler(_users).Handle(new GetOrCreateUserCommand(Auth0Id, username), CancellationToken.None);
+        new GetOrCreateUserHandler(_users, _logger).Handle(new GetOrCreateUserCommand(Auth0Id, username), CancellationToken.None);
 
     private void StoreCreatedUser() =>
         _users.TryCreateAsync(Arg.Any<User>(), Arg.Any<ProjectDirectory>(), Arg.Any<CancellationToken>()).Returns(call =>
@@ -42,6 +45,7 @@ public class GetOrCreateUserTests
             user,
             Arg.Is<ProjectDirectory>(root => root.Id == user.RootDirectoryId && root.IsRoot && root.OwnerId == user.Id && root.Name == "root"),
             Arg.Any<CancellationToken>());
+        _logger.Collector.GetSnapshot().ShouldHaveSingleItem().Id.Name.ShouldBe(nameof(GetOrCreateUserHandlerLogger.UserCreated));
     }
 
     [Test]
@@ -62,5 +66,6 @@ public class GetOrCreateUserTests
         _users.TryCreateAsync(Arg.Any<User>(), Arg.Any<ProjectDirectory>(), Arg.Any<CancellationToken>()).Returns(false);
 
         (await GetAsync()).ShouldBe(other);
+        _logger.Collector.Count.ShouldBe(0);
     }
 }

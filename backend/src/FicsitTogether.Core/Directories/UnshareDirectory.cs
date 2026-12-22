@@ -2,6 +2,7 @@ using FicsitTogether.Core.Abstractions;
 using FicsitTogether.Core.Common;
 using FluentValidation;
 using MediatR;
+using Microsoft.Extensions.Logging;
 
 namespace FicsitTogether.Core.Directories;
 
@@ -16,12 +17,18 @@ internal sealed class UnshareDirectoryValidator : AbstractValidator<UnshareDirec
     public UnshareDirectoryValidator() => RuleFor(command => command.UserId).RequiredId();
 }
 
-internal sealed class UnshareDirectoryHandler(IDirectoryRepository directories, ICurrentUser currentUser)
+internal sealed class UnshareDirectoryHandler(IDirectoryRepository directories, ICurrentUser currentUser, ILogger<UnshareDirectoryHandler> logger)
     : IRequestHandler<UnshareDirectoryCommand>, IRequestHandler<LeaveDirectoryCommand>
 {
-    public Task Handle(UnshareDirectoryCommand request, CancellationToken cancellationToken) =>
-        directories.UnshareAsync(request.DirectoryId, request.UserId, cancellationToken);
+    public async Task Handle(UnshareDirectoryCommand request, CancellationToken cancellationToken)
+    {
+        if (await directories.UnshareAsync(request.DirectoryId, request.UserId, cancellationToken))
+            logger.DirectoryUnshared(currentUser.User.Id, request.DirectoryId, request.UserId);
+    }
 
-    public Task Handle(LeaveDirectoryCommand request, CancellationToken cancellationToken) =>
-        directories.UnshareAsync(request.DirectoryId, currentUser.User.Id, cancellationToken);
+    public async Task Handle(LeaveDirectoryCommand request, CancellationToken cancellationToken)
+    {
+        if (await directories.UnshareAsync(request.DirectoryId, currentUser.User.Id, cancellationToken))
+            logger.DirectoryLeft(currentUser.User.Id, request.DirectoryId);
+    }
 }

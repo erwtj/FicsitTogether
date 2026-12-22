@@ -27,5 +27,7 @@ public interface IDirectoryRepository
     Task<IReadOnlyList<MinimalUserDto>> GetUsersWithAccessAsync(Guid directoryId, CancellationToken cancellationToken);
     Task<bool> IsSharedWithAsync(Guid directoryId, Guid userId, CancellationToken cancellationToken);
     Task ShareAsync(Guid directoryId, Guid userId, CancellationToken cancellationToken);
-    Task UnshareAsync(Guid directoryId, Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>Returns false when it was not shared with the user.</summary>
+    Task<bool> UnshareAsync(Guid directoryId, Guid userId, CancellationToken cancellationToken);
 }
