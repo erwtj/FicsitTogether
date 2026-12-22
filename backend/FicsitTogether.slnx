@@ -1,4 +1,13 @@
 <Solution>
+  <Folder Name="/SolutionItems/">
+    <File Path=".env" />
+    <File Path=".gitignore" />
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Packages.props" />
+    <File Path="docker-compose.yml" />
+    <File Path="Dockerfile" />
+    <File Path="Dockerfile.dockerignore" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/FicsitTogether.Api/FicsitTogether.Api.csproj" />
     <Project Path="src/FicsitTogether.Core/FicsitTogether.Core.csproj" />

@@ -13,7 +13,6 @@ services:
       - POSTGRES_USER=admin
       - POSTGRES_DB=ficsitdb
 
-  # Logs, at http://localhost:5341. Only starts after you accept its license (https://datalust.co/eula) with SEQ_ACCEPT_EULA=Y in .env
   seq:
     image: datalust/seq:2026.2
     ports:
@@ -21,7 +20,7 @@ services:
     volumes:
       - seq_data:/data
     environment:
-      - ACCEPT_EULA=${SEQ_ACCEPT_EULA:-N}
+      - ACCEPT_EULA=Y
       - SEQ_FIRSTRUN_NOAUTHENTICATION=true
 
 volumes:
