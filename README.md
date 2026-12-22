@@ -165,7 +165,7 @@ The backend API will be available at `http://localhost:2053`.
 
 #### Logs
 
-`backend/docker-compose.yml` contains a Seq server for development. It only starts after you accept [its license](https://datalust.co/eula), by adding `SEQ_ACCEPT_EULA=Y` to `backend/.env`. Then run this and open `http://localhost:5341`:
+`backend/docker-compose.yml` contains a Seq server for development. By starting it you accept [its license](https://datalust.co/eula). The logs are at `http://localhost:5341`:
 
 ```bash
 docker compose -f backend/docker-compose.yml up -d seq
