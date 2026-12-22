@@ -32,6 +32,18 @@ public class UserTests
     }
 
     [Test]
+    public async Task A_login_can_not_take_the_username_of_someone_else()
+    {
+        var pioneer = App.NewPioneer();
+        await pioneer.IdAsync();
+        var other = new Pioneer(App, pioneer.Username, TestApp.Token($"auth0|{Guid.NewGuid()}", pioneer.Username));
+
+        await other.GetAsync("/api/users/me").ShouldBeAsync(HttpStatusCode.InternalServerError);
+
+        (await TestEnvironment.QueryAsync<long>(App.Database, $"SELECT COUNT(*) FROM users WHERE username = '{pioneer.Username}'")).ShouldBe(1);
+    }
+
+    [Test]
     public async Task Without_a_username_someone_gets_one()
     {
         var pioneer = new Pioneer(App, "", TestApp.Token($"auth0|{Guid.NewGuid()}"));

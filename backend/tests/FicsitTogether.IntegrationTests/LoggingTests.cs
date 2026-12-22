@@ -60,6 +60,23 @@ public class LoggingTests
         public ValueTask DisposeAsync() => _server.DisposeAsync();
     }
 
+    /// <summary>The frontend sends several requests at once, so this happens with every new user.</summary>
+    [Test]
+    public async Task Many_first_requests_at_once_are_not_an_error()
+    {
+        await using var seq = await FakeSeq.StartAsync();
+        await using (var app = new TestApp(await TestEnvironment.CreateDatabaseAsync(), ("SEQ_URL", seq.Url)))
+        {
+            var pioneer = app.NewPioneer();
+            await Task.WhenAll(Enumerable.Range(0, 10).Select(_ => pioneer.IdAsync()));
+        }
+
+        await seq.UntilAsync("Stopping");
+
+        seq.Single("UserCreated");
+        seq.Lines.Where(line => line.Contains("\"@l\":") && line.Contains("RequestPath")).ShouldBeEmpty();
+    }
+
     [Test]
     public async Task Events_go_to_Seq_with_who_did_it_but_without_secrets()
     {

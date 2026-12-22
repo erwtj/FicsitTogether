@@ -1,7 +1,6 @@
 using FicsitTogether.Core.Abstractions;
 using FicsitTogether.Core.Entities;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 
 namespace FicsitTogether.Database.Repositories;
 
@@ -15,22 +14,19 @@ internal sealed class UserRepository(AppDbContext db) : IUserRepository
 
     public async Task<bool> TryCreateAsync(User user, ProjectDirectory rootDirectory, CancellationToken cancellationToken)
     {
-        db.Users.Add(user);
-        db.Directories.Add(rootDirectory);
-
-        try
-        {
-            await db.SaveChangesAsync(cancellationToken); // One transaction, so there is never a user without a root directory
-            return true;
-        }
-        catch (DbUpdateException exception) when (exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
-        {
-            return false;
-        }
-        finally
-        {
-            db.ChangeTracker.Clear();
-        }
+        // Several first requests at the same time are normal, and Entity Framework would log an error for all but one of them.
+        // It is one statement, so there is never a user without a root directory
+        var created = await db.Database.ExecuteSqlAsync($"""
+            WITH new_user AS (
+                INSERT INTO users (id, username, auth0_id, root_directory)
+                VALUES ({user.Id.ToString()}, {user.Username}, {user.Auth0Id}, {user.RootDirectoryId.ToString()})
+                ON CONFLICT DO NOTHING
+                RETURNING id, root_directory
+            )
+            INSERT INTO directories (id, parent_directory, owner, name)
+            SELECT root_directory, root_directory, id, {rootDirectory.Name} FROM new_user
+            """, cancellationToken);
+        return created > 0;
     }
 
     public Task DeleteAsync(Guid id, CancellationToken cancellationToken) =>
