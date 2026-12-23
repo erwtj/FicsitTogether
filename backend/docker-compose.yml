@@ -13,5 +13,16 @@ services:
       - POSTGRES_USER=admin
       - POSTGRES_DB=ficsitdb
 
+  seq:
+    image: datalust/seq:2026.2
+    ports:
+      - "127.0.0.1:5341:80" # There is no login, so not reachable from other computers
+    volumes:
+      - seq_data:/data
+    environment:
+      - ACCEPT_EULA=Y
+      - SEQ_FIRSTRUN_NOAUTHENTICATION=true
+
 volumes:
   postgres_data:
+  seq_data:

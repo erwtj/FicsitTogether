@@ -13,7 +13,7 @@ export const MAX_DIRECTORIES_PER_USER = 50; // Total directories a user can own 
 export const MAX_PROJECTS_PER_USER = 200; // Total projects a user can own across all directories
 
 // Storage limits
-// MAX_PROJECT_SIZE_BYTES is already enforced on update in chartValidator by virtue of max node and edge count
+// MAX_PROJECT_SIZE_BYTES is already enforced on update in ChartSanitizer by virtue of max node and edge count
 export const MAX_PROJECT_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB per project
 // No need for max global storage due to MAX_PROJECTS_PER_USER and MAX_PROJECT_SIZE_BYTES
 

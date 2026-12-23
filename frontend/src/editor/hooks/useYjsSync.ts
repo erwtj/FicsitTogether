@@ -6,13 +6,8 @@ import { type Node, type Edge } from "@xyflow/react";
 import { mergeRemoteNodes, mergeRemoteEdges } from "../utils/remoteMerge";
 import { createUndoManager } from "../utils/undoManager";
 import type { Presence } from "../utils/presence";
+import { createProjectConnection, type ProjectConnection } from "../utils/projectConnection";
 import { isModalOpen, isTypingTarget } from "../../utils/keyboardUtil";
-
-const MESSAGE_SYNC = 0;
-const MESSAGE_AWARENESS = 1;
-const MESSAGE_SYNC_STEP_1 = 2; // Client sends state vector to server
-const MESSAGE_SYNC_STEP_2 = 3; // Server sends missing updates to client
-const MESSAGE_IDENTITY = 4; // Server tells us our own name and color, as JSON
 
 interface UseYjsSyncProps {
     projectId: string;
@@ -47,7 +42,7 @@ export function useYjsSync({ projectId, getAccessToken, ydocRef, setNodes, setEd
         // All of this belongs to one document and its connection, and must not be shared with the next one: the close
         // event of the old connection comes after the new one was opened
         let destroyed = false;
-        let ws: WebSocket | null = null;
+        let connection: ProjectConnection | null = null;
         let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
         let syncTimeout: ReturnType<typeof setTimeout> | undefined;
         let checkInterval: ReturnType<typeof setInterval> | undefined;
@@ -55,6 +50,7 @@ export function useYjsSync({ projectId, getAccessToken, ydocRef, setNodes, setEd
         // Only true after the server's initial state has been received and applied.
         // No local updates are sent until this is set (prevents a blank doc from wiping the server)
         let synced = false;
+        let open = false;
 
         const doc = new Y.Doc();
         ydocRef.current = doc;
@@ -94,14 +90,12 @@ export function useYjsSync({ projectId, getAccessToken, ydocRef, setNodes, setEd
         const sendUpdate = (update: Uint8Array, origin: unknown) => {
             if (origin === REMOTE_ORIGIN) return;
 
-            if (ws?.readyState === WebSocket.OPEN && synced) {
-                ws.send(new Uint8Array([MESSAGE_SYNC, ...update]));
-            }
+            if (synced) connection?.sendUpdate(update);
         };
         doc.on("update", sendUpdate);
 
         const awareness = presence.attach(doc, (update) => {
-            if (ws?.readyState === WebSocket.OPEN) ws.send(new Uint8Array([MESSAGE_AWARENESS, ...update]));
+            if (open) connection?.sendAwareness(update);
         });
 
         // --- Undo/Redo Manager ---
@@ -134,15 +128,25 @@ export function useYjsSync({ projectId, getAccessToken, ydocRef, setNodes, setEd
 
         window.addEventListener('keydown', handleKeyDown);
 
-        // --- WebSocket with auto-reconnect ---
+        // --- Connection with auto-reconnect ---
 
-        // Tells the server what we have, it answers with what we are missing and asks for what it is missing
-        const requestSync = () => {
-            ws?.send(new Uint8Array([MESSAGE_SYNC_STEP_1, ...Y.encodeStateVector(doc)]));
+        // Tells the server what we have. It answers with what we are missing, and we send what it is missing
+        const requestSync = async (current: ProjectConnection) => {
+            const response = await current.sync(Y.encodeStateVector(doc)).catch(() => null); // Only fails when it closes
+            if (!response || connection !== current) return;
+
+            unansweredChecks = 0;
+            Y.applyUpdate(doc, response.update, REMOTE_ORIGIN);
+            clearTimeout(syncTimeout);
+
+            // Mark as synced - we can now send future updates
+            synced = true;
+            current.sendUpdate(Y.encodeStateAsUpdate(doc, response.stateVector));
         };
 
         const handleClosed = () => {
-            ws = null;
+            connection = null;
+            open = false;
             synced = false;
             clearTimeout(syncTimeout);
             clearInterval(checkInterval);
@@ -152,35 +156,10 @@ export function useYjsSync({ projectId, getAccessToken, ydocRef, setNodes, setEd
             presence.clear();
             // Clear undo stack on disconnect to avoid confusion when server state diverges
             undoManager.clear();
-            console.log("WebSocket closed.");
+            console.log("Connection closed.");
 
             if (RECONNECT_DELAY_MS > 0) {
                 reconnectTimer = setTimeout(() => void connect(), RECONNECT_DELAY_MS);
-            }
-        };
-
-        const handleMessage = (message: Uint8Array) => {
-            const messageType = message[0];
-            const content = message.slice(1);
-
-            if (messageType === MESSAGE_SYNC) {
-                // Regular sync update from another client
-                Y.applyUpdate(doc, content, REMOTE_ORIGIN);
-            } else if (messageType === MESSAGE_SYNC_STEP_1) {
-                // Server is requesting our updates based on their state vector
-                const updateForServer = Y.encodeStateAsUpdate(doc, content);
-                ws?.send(new Uint8Array([MESSAGE_SYNC, ...updateForServer]));
-            } else if (messageType === MESSAGE_SYNC_STEP_2) {
-                // Server's response to our state vector - contains updates we're missing
-                Y.applyUpdate(doc, content, REMOTE_ORIGIN);
-                clearTimeout(syncTimeout);
-
-                // Mark as synced - we can now send future updates
-                synced = true;
-            } else if (messageType === MESSAGE_AWARENESS) {
-                applyAwarenessUpdate(awareness, content, REMOTE_ORIGIN);
-            } else if (messageType === MESSAGE_IDENTITY) {
-                presence.setIdentity(JSON.parse(new TextDecoder().decode(content)));
             }
         };
 
@@ -189,7 +168,7 @@ export function useYjsSync({ projectId, getAccessToken, ydocRef, setNodes, setEd
             try {
                 token = await getAccessToken();
             } catch (error) {
-                console.warn("Failed to get access token for websocket connection", error);
+                console.warn("Failed to get access token for the connection", error);
             }
 
             if (destroyed) return;
@@ -199,59 +178,61 @@ export function useYjsSync({ projectId, getAccessToken, ydocRef, setNodes, setEd
                 return;
             }
 
-            const socket = new WebSocket(
-                `${import.meta.env.VITE_WS_URL}/${projectId}`,
-                [`bearer.${token}`]
-            );
-            socket.binaryType = "arraybuffer";
-            ws = socket;
-
-            socket.onopen = () => {
-                if (ws !== socket) return;
-                setConnected(true);
-                console.log("WebSocket connected");
-                requestSync();
-
-                // Set a timeout to detect if initial sync never completes
-                // This can happen if the server fails to respond or the message is lost
-                syncTimeout = setTimeout(() => {
-                    console.warn("Initial sync timeout - retrying sync request");
-                    if (ws === socket && socket.readyState === WebSocket.OPEN) requestSync();
-                }, SYNC_TIMEOUT_MS);
-
+            // Messages can still come in after we closed it
+            const whenCurrent = <T>(handle: (message: T) => void) => (message: T) => {
+                if (connection !== current) return;
                 unansweredChecks = 0;
-                checkInterval = setInterval(() => {
-                    if (unansweredChecks >= MAX_UNANSWERED_CHECKS) {
-                        console.warn("Server does not respond anymore, closing connection");
-                        socket.close();
-                        handleClosed(); // The close event only comes after the server responded to it
-                        return;
-                    }
-                    unansweredChecks++;
-                    if (socket.readyState === WebSocket.OPEN) requestSync();
-                }, CHECK_INTERVAL_MS);
+                handle(message);
             };
+            const current = createProjectConnection(projectId, token, {
+                onIdentity: whenCurrent(presence.setIdentity),
+                onUpdate: whenCurrent(update => Y.applyUpdate(doc, update, REMOTE_ORIGIN)),
+                onAwareness: whenCurrent(update => applyAwarenessUpdate(awareness, update, REMOTE_ORIGIN)),
+                onClose: () => {
+                    if (connection === current) handleClosed();
+                },
+            });
+            connection = current;
 
-            socket.onerror = (error) => {
-                console.error("WebSocket error:", error);
-            };
+            try {
+                await current.start();
+            } catch (error) {
+                console.error("Failed to connect:", error);
+                if (connection === current) handleClosed();
+                return;
+            }
+            if (connection !== current) return;
 
-            socket.onclose = () => {
-                if (ws === socket) handleClosed();
-            };
+            open = true;
+            setConnected(true);
+            console.log("Connected");
+            void requestSync(current);
 
-            socket.onmessage = (event) => {
-                if (ws !== socket || !(event.data instanceof ArrayBuffer)) return;
-                unansweredChecks = 0;
-                handleMessage(new Uint8Array(event.data));
-            };
+            // Set a timeout to detect if initial sync never completes
+            // This can happen if the server fails to respond or the message is lost
+            syncTimeout = setTimeout(() => {
+                console.warn("Initial sync timeout - retrying sync request");
+                void requestSync(current);
+            }, SYNC_TIMEOUT_MS);
+
+            unansweredChecks = 0;
+            checkInterval = setInterval(() => {
+                if (unansweredChecks >= MAX_UNANSWERED_CHECKS) {
+                    console.warn("Server does not respond anymore, closing connection");
+                    current.close();
+                    handleClosed(); // The close event only comes after the server responded to it
+                    return;
+                }
+                unansweredChecks++;
+                void requestSync(current);
+            }, CHECK_INTERVAL_MS);
         };
 
         void connect();
 
         // When you go to another site, browsers can keep this page frozen for the back button, with the connection open.
         // The others would still see you. Coming back starts over, because the project can be different by then
-        const handlePageHide = () => ws?.close();
+        const handlePageHide = () => connection?.close();
         const handlePageShow = (event: PageTransitionEvent) => {
             if (event.persisted) window.location.reload();
         };
@@ -269,7 +250,7 @@ export function useYjsSync({ projectId, getAccessToken, ydocRef, setNodes, setEd
             edgeMap.unobserve(updateEdges);
             doc.off("update", sendUpdate);
             doc.destroy();
-            ws?.close();
+            connection?.close();
             handleClosed();
             ydocRef.current = null;
         };
