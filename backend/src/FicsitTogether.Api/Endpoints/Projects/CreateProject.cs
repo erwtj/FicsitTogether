@@ -1,4 +1,5 @@
 using FicsitTogether.Core.Projects;
+using FicsitTogether.DtoLib;
 using MediatR;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;

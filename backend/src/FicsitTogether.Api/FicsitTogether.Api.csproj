@@ -7,7 +7,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\FicsitTogether.Core\FicsitTogether.Core.csproj" />
-    <ProjectReference Include="..\FicsitTogether.Database\FicsitTogether.Database.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="FicsitTogether.UnitTests" />

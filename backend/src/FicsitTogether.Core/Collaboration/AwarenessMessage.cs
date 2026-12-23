@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FicsitTogether.Core.Charts;
 using FicsitTogether.Core.Collaboration.Yjs;
+using FicsitTogether.DtoLib;
 
 namespace FicsitTogether.Core.Collaboration;
 

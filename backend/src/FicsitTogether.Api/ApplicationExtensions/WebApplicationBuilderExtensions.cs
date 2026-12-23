@@ -1,10 +1,10 @@
 using DotNetEnv;
 
-namespace FicsitTogether.Api.Infrastructure;
+namespace FicsitTogether.Api.ApplicationExtensions;
 
-internal static class EnvFile
+public static class WebApplicationBuilderExtensions
 {
-    private const string FileName = ".env";
+    private const string EnvFileName = ".env";
 
     /// <summary>
     /// Adds the variables of a <c>.env</c> file to the configuration. It has to be in the working directory. During
@@ -13,7 +13,7 @@ internal static class EnvFile
     /// </summary>
     public static void AddEnvFile(this WebApplicationBuilder builder)
     {
-        var path = Path.GetFullPath(FileName);
+        var path = Path.GetFullPath(EnvFileName);
         if (!File.Exists(path) && builder.Environment.IsDevelopment()) path = FindAbove(AppContext.BaseDirectory);
         if (!File.Exists(path)) return;
 
@@ -25,7 +25,7 @@ internal static class EnvFile
     {
         for (var directory = new DirectoryInfo(start); directory is not null; directory = directory.Parent)
         {
-            var path = Path.Combine(directory.FullName, FileName);
+            var path = Path.Combine(directory.FullName, EnvFileName);
             if (File.Exists(path)) return path;
         }
 

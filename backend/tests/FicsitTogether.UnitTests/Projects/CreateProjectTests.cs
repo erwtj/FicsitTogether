@@ -1,12 +1,12 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using FicsitTogether.Core;
-using FicsitTogether.Core.Abstractions;
 using FicsitTogether.Core.Charts;
 using FicsitTogether.Core.Common;
-using FicsitTogether.Core.Entities;
 using FicsitTogether.Core.Projects;
+using FicsitTogether.Database.Entities;
+using FicsitTogether.Database.Repositories;
+using FicsitTogether.DtoLib;
 using FicsitTogether.UnitTests.Charts;
 using Microsoft.Extensions.Logging.Abstractions;
 

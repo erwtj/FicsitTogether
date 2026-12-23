@@ -1,6 +1,6 @@
 using System.Net;
 using System.Text.Json;
-using FicsitTogether.Core;
+using FicsitTogether.DtoLib;
 
 namespace FicsitTogether.IntegrationTests;
 

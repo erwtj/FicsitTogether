@@ -1,5 +1,7 @@
 using FicsitTogether.Core.Abstractions;
 using FicsitTogether.Core.Common;
+using FicsitTogether.Database.Repositories;
+using FicsitTogether.DtoLib;
 using FluentValidation;
 using MediatR;
 using Microsoft.Extensions.Logging;

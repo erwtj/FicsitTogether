@@ -1,3 +1,5 @@
+using FicsitTogether.DtoLib;
+
 namespace FicsitTogether.Core.Collaboration;
 
 /// <summary>
@@ -8,7 +10,7 @@ public sealed class ProjectConnection
 {
     private readonly ProjectSession _session;
 
-    internal ProjectConnection(ProjectSession session, string connectionId, AwarenessIdentity identity)
+    internal ProjectConnection(ProjectSession session, string connectionId, AwarenessIdentityDto identity)
     {
         _session = session;
         ConnectionId = connectionId;
@@ -18,7 +20,7 @@ public sealed class ProjectConnection
     public string ConnectionId { get; }
 
     /// <summary>What the others in the project get to see.</summary>
-    public AwarenessIdentity Identity { get; }
+    public AwarenessIdentityDto Identity { get; }
 
     /// <summary>The id of this client in the awareness, which it chooses itself.</summary>
     internal ulong? AwarenessId { get; set; }

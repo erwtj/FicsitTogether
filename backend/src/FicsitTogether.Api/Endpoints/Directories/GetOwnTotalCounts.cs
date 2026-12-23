@@ -1,5 +1,6 @@
 using FicsitTogether.Core.Abstractions;
 using FicsitTogether.Core.Directories;
+using FicsitTogether.DtoLib;
 using MediatR;
 using Microsoft.AspNetCore.Http.HttpResults;
 

@@ -36,7 +36,7 @@ The .NET 10 server that handles API requests and WebSocket connections. Features
 - Rate limiting of the public endpoints
 - Structured logs, optionally in Seq
 
-It has three layers: `FicsitTogether.Api` (endpoints, authentication and SignalR), `FicsitTogether.Core` (the logic, with MediatR and FluentValidation) and `FicsitTogether.Database` (Entity Framework).
+It has three layers, which each use the next one: `FicsitTogether.Api` (endpoints, authentication and SignalR), `FicsitTogether.Core` (the logic, with MediatR and FluentValidation) and `FicsitTogether.Database` (entities and repositories, with Entity Framework). `FicsitTogether.DtoLib` has the same types and limits as `dtolib`, in C#.
 
 ### `dtolib/`
 TypeScript Data Transfer Object (DTO) library with the types and limits of the API.

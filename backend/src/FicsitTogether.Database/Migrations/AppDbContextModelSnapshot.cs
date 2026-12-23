@@ -23,7 +23,7 @@ namespace FicsitTogether.Database.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
-            modelBuilder.Entity("FicsitTogether.Core.Entities.DirectoryShare", b =>
+            modelBuilder.Entity("FicsitTogether.Database.Entities.DirectoryShare", b =>
                 {
                     b.Property<string>("UserId")
                         .HasColumnType("text")
@@ -42,7 +42,7 @@ namespace FicsitTogether.Database.Migrations
                     b.ToTable("share_directories", (string)null);
                 });
 
-            modelBuilder.Entity("FicsitTogether.Core.Entities.Project", b =>
+            modelBuilder.Entity("FicsitTogether.Database.Entities.Project", b =>
                 {
                     b.Property<string>("Id")
                         .HasColumnType("text")
@@ -95,7 +95,7 @@ namespace FicsitTogether.Database.Migrations
                     b.ToTable("projects", (string)null);
                 });
 
-            modelBuilder.Entity("FicsitTogether.Core.Entities.ProjectDirectory", b =>
+            modelBuilder.Entity("FicsitTogether.Database.Entities.ProjectDirectory", b =>
                 {
                     b.Property<string>("Id")
                         .HasColumnType("text")
@@ -147,7 +147,7 @@ namespace FicsitTogether.Database.Migrations
                     b.ToTable("directories", (string)null);
                 });
 
-            modelBuilder.Entity("FicsitTogether.Core.Entities.User", b =>
+            modelBuilder.Entity("FicsitTogether.Database.Entities.User", b =>
                 {
                     b.Property<string>("Id")
                         .HasColumnType("text")
@@ -186,16 +186,16 @@ namespace FicsitTogether.Database.Migrations
                     b.ToTable("users", (string)null);
                 });
 
-            modelBuilder.Entity("FicsitTogether.Core.Entities.DirectoryShare", b =>
+            modelBuilder.Entity("FicsitTogether.Database.Entities.DirectoryShare", b =>
                 {
-                    b.HasOne("FicsitTogether.Core.Entities.ProjectDirectory", null)
+                    b.HasOne("FicsitTogether.Database.Entities.ProjectDirectory", null)
                         .WithMany()
                         .HasForeignKey("DirectoryId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("share_directories_directories_id_fk");
 
-                    b.HasOne("FicsitTogether.Core.Entities.User", null)
+                    b.HasOne("FicsitTogether.Database.Entities.User", null)
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -203,9 +203,9 @@ namespace FicsitTogether.Database.Migrations
                         .HasConstraintName("share_directories_users_id_fk");
                 });
 
-            modelBuilder.Entity("FicsitTogether.Core.Entities.Project", b =>
+            modelBuilder.Entity("FicsitTogether.Database.Entities.Project", b =>
                 {
-                    b.HasOne("FicsitTogether.Core.Entities.ProjectDirectory", null)
+                    b.HasOne("FicsitTogether.Database.Entities.ProjectDirectory", null)
                         .WithMany()
                         .HasForeignKey("DirectoryId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -213,16 +213,16 @@ namespace FicsitTogether.Database.Migrations
                         .HasConstraintName("projects_directories_id_fk");
                 });
 
-            modelBuilder.Entity("FicsitTogether.Core.Entities.ProjectDirectory", b =>
+            modelBuilder.Entity("FicsitTogether.Database.Entities.ProjectDirectory", b =>
                 {
-                    b.HasOne("FicsitTogether.Core.Entities.User", null)
+                    b.HasOne("FicsitTogether.Database.Entities.User", null)
                         .WithMany()
                         .HasForeignKey("OwnerId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("directories_users_id_fk");
 
-                    b.HasOne("FicsitTogether.Core.Entities.ProjectDirectory", null)
+                    b.HasOne("FicsitTogether.Database.Entities.ProjectDirectory", null)
                         .WithMany()
                         .HasForeignKey("ParentDirectoryId")
                         .OnDelete(DeleteBehavior.Cascade)

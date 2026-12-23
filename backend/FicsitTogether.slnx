@@ -12,6 +12,7 @@
     <Project Path="src/FicsitTogether.Api/FicsitTogether.Api.csproj" />
     <Project Path="src/FicsitTogether.Core/FicsitTogether.Core.csproj" />
     <Project Path="src/FicsitTogether.Database/FicsitTogether.Database.csproj" />
+    <Project Path="src/FicsitTogether.DtoLib/FicsitTogether.DtoLib.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/FicsitTogether.IntegrationTests/FicsitTogether.IntegrationTests.csproj" />

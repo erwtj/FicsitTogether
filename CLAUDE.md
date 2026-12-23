@@ -44,7 +44,7 @@ A project's chart, name and description are edited only over the WebSocket. Ther
 
 - **Server** (`Collaboration` in `FicsitTogether.Core` and `FicsitTogether.Api`): `ProjectHub` is the SignalR hub and `ProjectSession` does the work. The first client to open a project loads it from the DB into an in-memory Yjs document with three maps: `nodes`, `edges` and `metadata`. Changes are saved 2s after the last update (at most 10s after the first one), when the last client leaves and on SIGTERM. A failed save is retried, and a project stays in memory until everything is saved, so there is only ever one copy and one running save per project. Writing a chart directly to the DB while the project is open will therefore be overwritten. Documents live in process memory, so this only works with a single backend instance.
 - **Yjs in .NET** is YDotNet, a binding for the Rust library `yrs`. An invalid message can take down the whole process there, so every update and state vector has to pass `YjsValidator` first, and callbacks from native code must not throw. It does not keep the order of properties in an object, so never compare nodes or edges as JSON text in the frontend.
-- **Client** (`frontend/src/editor/hooks/useYjsSync.ts`, with the SignalR part in `editor/utils/projectConnection.ts`): the names of the messages are also in `ProjectHub.cs` and `IProjectClient.cs`; keep them in sync. Nothing is sent until the initial server state has arrived, so a blank doc cannot wipe the project. Every 15s it compares state vectors with the server, which repairs missed updates and detects dead connections. Automatic reconnect is disabled (`RECONNECT_DELAY_MS = -1`); users are told to refresh.
+- **Client** (`frontend/src/editor/hooks/useYjsSync.ts`, with the SignalR part in `editor/utils/projectConnection.ts`): the names of the messages are also in `ProjectHub.cs` and `IProjectClient.cs`, and their contents in `FicsitTogether.DtoLib`; keep them in sync. Nothing is sent until the initial server state has arrived, so a blank doc cannot wipe the project. Every 15s it compares state vectors with the server, which repairs missed updates and detects dead connections. Automatic reconnect is disabled (`RECONNECT_DELAY_MS = -1`); users are told to refresh.
 - **Every save passes through `ChartSanitizer`** (`FicsitTogether.Core/Charts`), as do JSON uploads. It rebuilds nodes and edges from known fields and *silently drops* anything else. A new node type or data field that is not added there works live in the editor and then disappears after a reload.
 
 ### Who is connected (awareness)
@@ -87,17 +87,26 @@ The pure calculation logic is in `frontend/src/editor/utils`: `factoryCalc.ts` (
 - **IDs**: nodes are `node-<32 hex>`, edges `edge-<32 hex>`, handles `<nodeId>-(input|output)-handle-<index>`, where the index refers to `recipe.input`/`recipe.output`. The frontend parses handles by splitting on `-` and the backend rejects other formats, so use the generators in `idUtils.ts`.
 - **Units**: throughput is per minute, and fluids are stored in mL and displayed in m³ (÷1000). Convert only for display, with `frontend/src/utils/throughputUtil.ts`.
 - **Game data** is referenced by `className` and looked up through `ficlib` (`getRecipe`, `getItem`, `getBuilding`). The data objects are frozen.
-- **Limits** (name lengths, chart size, directory depth and counts) live in `dtolib/src/constraints.ts`, with a copy for the backend in `Limits.cs`. A unit test checks that they are the same.
+- **Limits** (name lengths, chart size, directory depth and counts) live in `dtolib/src/constraints.ts`, with a copy for the backend in `Limits.cs` of `FicsitTogether.DtoLib`. A unit test checks that they are the same.
 
 ### Editor and viewer are separate component trees
 
-`frontend/src/editor` is the collaborative editor; `frontend/src/view` is the viewer for public projects, loaded over REST without Yjs. The viewer has its own copies of the node, edge and side panel components but reuses the editor's types, handles, utils, `useFactorySync` and `useFactoryStats`. Visual changes to nodes or edges usually need to be made in both. Adding a node type also touches `dtolib`'s `NodeDTO`, `editor/types.ts`, both `nodes/index.ts` files, and `ChartData.cs` and `ChartSanitizer.cs` in the backend.
+`frontend/src/editor` is the collaborative editor; `frontend/src/view` is the viewer for public projects, loaded over REST without Yjs. The viewer has its own copies of the node, edge and side panel components but reuses the editor's types, handles, utils, `useFactorySync` and `useFactoryStats`. Visual changes to nodes or edges usually need to be made in both. Adding a node type also touches `dtolib`'s `NodeDTO`, `editor/types.ts`, both `nodes/index.ts` files, and `ChartDtos.cs` and `ChartSanitizer.cs` in the backend.
 
 ### Backend layers
 
-`FicsitTogether.Core` has the logic and knows nothing about HTTP or the database, `FicsitTogether.Database` implements its repositories with Entity Framework, and `FicsitTogether.Api` has the endpoints, authentication and the SignalR hub.
+Every project references only the next one: `Api` > `Core` > `Database` > `DtoLib`.
 
-- **Endpoints** extend `Endpoint<TRequest, TResult>`, have a route attribute like `[Get("/api/projects/{projectId}")]` and are found with reflection at startup, so there is nothing to register. They only translate HTTP: the work is in a MediatR handler in Core. The JSON names have to match `dtolib`.
+- `FicsitTogether.Api` has the endpoints, authentication and the SignalR hub.
+- `FicsitTogether.Core` has the logic and knows nothing about HTTP. What it needs from the API, like `ICurrentUser`, is an interface in `Core/Abstractions`.
+- `FicsitTogether.Database` has the entities, and the repositories together with their interfaces. It knows nothing about `Core`, so a repository returns entities or DTOs, never a class with logic like `DirectoryAncestry`.
+- `FicsitTogether.DtoLib` is the C# version of `dtolib`: the same types, with the same names, and the limits. A type that also goes over the hub needs `[DataContract]` and `[DataMember]`, because MessagePack ignores the JSON names.
+
+**Dependency injection** is in the folder `ApplicationExtensions` of each project, not in `Program.cs`. `ServiceCollectionExtensions` has a public `AddFicsitTogether<Project>` for its own services, which ends with a private `AddDependencies` that calls the same method of the next project. What has to run at startup, like the migrations, goes through `UseFicsitTogether<Project>Async` and `UseDependenciesAsync` in the same way. A project reads its own settings from `IConfiguration`.
+
+More about the parts:
+
+- **Endpoints** extend `Endpoint<TRequest, TResult>`, have a route attribute like `[Get("/api/projects/{projectId}")]` and are found with reflection at startup, which adds them to the services and maps them, so there is nothing to register. They only translate HTTP: the work is in a MediatR handler in Core. What they return comes from `FicsitTogether.DtoLib`.
 - **Every MediatR request** first passes its FluentValidation validator and then `AuthorizationBehavior`. The request says what access it needs with an interface like `IRequireDirectoryEdit`; without one of those it is open for every logged-in user.
 - **Errors** are exceptions from `Core/Common`, like `BadRequestException`. `ExceptionHandler` turns them into the responses the frontend knows. The message of any other exception is only sent during development.
 - Everything needs a JWT unless the endpoint has `[AllowAnonymous]`, which only `/api/public` does. The hub gets its token from the `access_token` in the URL, because browsers can't send headers with a WebSocket.

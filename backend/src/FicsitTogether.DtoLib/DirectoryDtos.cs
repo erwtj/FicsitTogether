@@ -1,6 +1,4 @@
-using FicsitTogether.Core.Projects;
-
-namespace FicsitTogether.Core.Directories;
+namespace FicsitTogether.DtoLib;
 
 // These must stay the same as the types in dtolib/src/index.ts
 

@@ -1,4 +1,4 @@
-using FicsitTogether.Core.Entities;
+using FicsitTogether.Database.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 

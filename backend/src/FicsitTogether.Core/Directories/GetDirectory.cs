@@ -1,5 +1,7 @@
 using FicsitTogether.Core.Abstractions;
 using FicsitTogether.Core.Common;
+using FicsitTogether.Database.Repositories;
+using FicsitTogether.DtoLib;
 using MediatR;
 
 namespace FicsitTogether.Core.Directories;
@@ -38,7 +40,7 @@ internal sealed class GetDirectoryHandler(
 
     private async Task<DirectoryAncestry> GetAncestryAsync(Guid directoryId, CancellationToken cancellationToken)
     {
-        var ancestry = await directories.GetAncestryAsync(directoryId, cancellationToken);
+        var ancestry = new DirectoryAncestry(await directories.GetAncestryAsync(directoryId, cancellationToken));
         // Only when it was deleted right after the access check
         return ancestry.Exists ? ancestry : throw new NotFoundException("Directory not found.");
     }

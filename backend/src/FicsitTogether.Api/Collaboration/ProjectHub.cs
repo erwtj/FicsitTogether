@@ -1,5 +1,6 @@
 using FicsitTogether.Api.Auth;
 using FicsitTogether.Core.Collaboration;
+using FicsitTogether.DtoLib;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 

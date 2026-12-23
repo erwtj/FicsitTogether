@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using FicsitTogether.Core.Common;
+using FicsitTogether.DtoLib;
 
 namespace FicsitTogether.Core.Projects;
 

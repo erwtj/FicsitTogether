@@ -1,4 +1,4 @@
-namespace FicsitTogether.Core;
+namespace FicsitTogether.DtoLib;
 
 /// <summary>The frontend has the same limits in <c>dtolib/src/constraints.ts</c>. A unit test checks that they are equal.</summary>
 public static class Limits

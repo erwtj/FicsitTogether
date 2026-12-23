@@ -1,7 +1,7 @@
 using System.Text.Json;
 using FicsitTogether.Core.Charts;
-using FicsitTogether.Core.Entities;
-using FicsitTogether.Core.Users;
+using FicsitTogether.Database.Entities;
+using FicsitTogether.DtoLib;
 using Microsoft.Extensions.Logging;
 
 namespace FicsitTogether.Core.Collaboration;
@@ -43,7 +43,7 @@ internal sealed class ProjectSession
     private int _failedSaves; // In a row
     private bool _closed;
 
-    public delegate Task SaveProject(Guid projectId, string name, string description, ChartData chart, CancellationToken cancellationToken);
+    public delegate Task SaveProject(Guid projectId, string name, string description, ChartDataDto chart, CancellationToken cancellationToken);
 
     /// <param name="onClosed">Called when everyone has left and everything is saved. The session can't be used anymore.</param>
     public ProjectSession(
@@ -78,7 +78,7 @@ internal sealed class ProjectSession
             if (_closed) return null;
 
             var color = ConnectionColor.Pick(_connections.Select(other => other.Identity.Color).ToHashSet());
-            var connection = new ProjectConnection(this, connectionId, new AwarenessIdentity(new MinimalUserDto(user.Id, user.Username), color));
+            var connection = new ProjectConnection(this, connectionId, new AwarenessIdentityDto(new MinimalUserInfoDto(user.Id, user.Username), color));
             _connections.Add(connection);
             _logger.EditorJoined(user.Id, _projectId, _connections.Count);
 
@@ -144,7 +144,7 @@ internal sealed class ProjectSession
 
             var state = parsed.SelectedNodes is null
                 ? null
-                : JsonSerializer.Serialize(new AwarenessState(connection.Identity.User, connection.Identity.Color, parsed.SelectedNodes), JsonSerializerOptions.Web);
+                : JsonSerializer.Serialize(new AwarenessStateDto(connection.Identity.User, connection.Identity.Color, parsed.SelectedNodes), JsonSerializerOptions.Web);
 
             if (_awareness.Set(parsed.AwarenessId, parsed.Clock, state) is { } update)
                 _broadcaster.SendAwareness(ConnectionIds(except: connection), update);

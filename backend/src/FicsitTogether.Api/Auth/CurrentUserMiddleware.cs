@@ -1,6 +1,6 @@
 using FicsitTogether.Api.Infrastructure;
-using FicsitTogether.Core.Entities;
 using FicsitTogether.Core.Users;
+using FicsitTogether.Database.Entities;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Caching.Memory;

@@ -1,7 +1,7 @@
 using System.Net.Mime;
-using FicsitTogether.Core;
 using FicsitTogether.Core.Common;
 using FicsitTogether.Core.Projects;
+using FicsitTogether.DtoLib;
 using MediatR;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Http.HttpResults;

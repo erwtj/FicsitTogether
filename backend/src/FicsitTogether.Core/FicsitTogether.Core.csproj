@@ -10,6 +10,9 @@
     <PackageReference Include="YDotNet.Native" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\FicsitTogether.Database\FicsitTogether.Database.csproj" />
+  </ItemGroup>
+  <ItemGroup>
     <!-- The same files the frontend uses, so the two can't disagree about the game data -->
     <EmbeddedResource Include="..\..\..\ficlib\src\types\recipes.json" LogicalName="recipes.json" />
     <EmbeddedResource Include="..\..\..\ficlib\src\types\buildings.json" LogicalName="buildings.json" />

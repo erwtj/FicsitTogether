@@ -1,8 +1,8 @@
 using FicsitTogether.Core.Abstractions;
 using FicsitTogether.Core.Common;
-using FicsitTogether.Core.Directories;
-using FicsitTogether.Core.Entities;
-using FicsitTogether.Core.Projects;
+using FicsitTogether.Database.Entities;
+using FicsitTogether.Database.Repositories;
+using FicsitTogether.DtoLib;
 
 namespace FicsitTogether.UnitTests.Common;
 
@@ -34,8 +34,8 @@ public class AuthorizationBehaviorTests
     {
         _directoryId = Guid.NewGuid();
         var directory = new ProjectDirectory { Id = _directoryId, ParentDirectoryId = _owner.RootDirectoryId, OwnerId = _owner.Id, Name = "a", Public = isPublic };
-        _directories.GetAncestryAsync(default, default).ReturnsForAnyArgs(new DirectoryAncestry([]));
-        _directories.GetAncestryAsync(_directoryId, Arg.Any<CancellationToken>()).Returns(new DirectoryAncestry([directory]));
+        _directories.GetAncestryAsync(default, default).ReturnsForAnyArgs([]);
+        _directories.GetAncestryAsync(_directoryId, Arg.Any<CancellationToken>()).Returns([directory]);
         _directories.GetAsync(_directoryId, Arg.Any<CancellationToken>()).Returns(directory);
         SetProject(isPublic: false);
     }

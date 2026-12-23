@@ -1,5 +1,5 @@
 using FicsitTogether.Core.Directories;
-using FicsitTogether.Core.Entities;
+using FicsitTogether.Database.Entities;
 
 namespace FicsitTogether.UnitTests.Directories;
 

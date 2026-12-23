@@ -1,4 +1,5 @@
-using FicsitTogether.Core.Entities;
+using FicsitTogether.Database.Entities;
+using FicsitTogether.DtoLib;
 
 namespace FicsitTogether.Core.Directories;
 

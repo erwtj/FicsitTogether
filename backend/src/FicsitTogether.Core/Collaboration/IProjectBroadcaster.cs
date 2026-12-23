@@ -1,3 +1,5 @@
+using FicsitTogether.DtoLib;
+
 namespace FicsitTogether.Core.Collaboration;
 
 /// <summary>
@@ -6,7 +8,7 @@ namespace FicsitTogether.Core.Collaboration;
 /// </summary>
 public interface IProjectBroadcaster
 {
-    void SendIdentity(string connectionId, AwarenessIdentity identity);
+    void SendIdentity(string connectionId, AwarenessIdentityDto identity);
     void SendUpdate(IReadOnlyList<string> connectionIds, byte[] update);
     void SendAwareness(IReadOnlyList<string> connectionIds, byte[] awareness);
 }

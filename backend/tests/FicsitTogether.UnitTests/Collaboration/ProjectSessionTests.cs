@@ -1,12 +1,12 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using FicsitTogether.Core;
-using FicsitTogether.Core.Abstractions;
 using FicsitTogether.Core.Charts;
 using FicsitTogether.Core.Collaboration;
 using FicsitTogether.Core.Collaboration.Yjs;
-using FicsitTogether.Core.Entities;
+using FicsitTogether.Database.Entities;
+using FicsitTogether.Database.Repositories;
+using FicsitTogether.DtoLib;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -16,16 +16,16 @@ namespace FicsitTogether.UnitTests.Collaboration;
 
 public class ProjectSessionTests
 {
-    private sealed record Save(string Name, string Description, ChartData Chart);
+    private sealed record Save(string Name, string Description, ChartDataDto Chart);
 
     /// <summary>Remembers what every connection got.</summary>
     private sealed class Broadcaster : IProjectBroadcaster
     {
-        public ConcurrentDictionary<string, AwarenessIdentity> Identities { get; } = new();
+        public ConcurrentDictionary<string, AwarenessIdentityDto> Identities { get; } = new();
         public ConcurrentQueue<(string ConnectionId, byte[] Update)> Updates { get; } = new();
         public ConcurrentQueue<(string ConnectionId, byte[] Awareness)> Awareness { get; } = new();
 
-        public void SendIdentity(string connectionId, AwarenessIdentity identity) => Identities[connectionId] = identity;
+        public void SendIdentity(string connectionId, AwarenessIdentityDto identity) => Identities[connectionId] = identity;
 
         public void SendUpdate(IReadOnlyList<string> connectionIds, byte[] update)
         {
@@ -57,7 +57,7 @@ public class ProjectSessionTests
         _projects.SaveContentAsync(default, default!, default!, default!, default).ReturnsForAnyArgs(async call =>
         {
             await _whileSaving();
-            _saves.Enqueue(new Save(call.ArgAt<string>(1), call.ArgAt<string>(2), call.Arg<ChartData>()));
+            _saves.Enqueue(new Save(call.ArgAt<string>(1), call.ArgAt<string>(2), call.Arg<ChartDataDto>()));
         });
 
         _sessions = CreateManager(_time);

@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using FicsitTogether.Core;
 using FicsitTogether.Core.Charts;
+using FicsitTogether.DtoLib;
 using static FicsitTogether.UnitTests.Charts.TestChart;
 
 namespace FicsitTogether.UnitTests.Charts;
@@ -10,7 +10,7 @@ public class ChartSanitizerTests
 {
     private readonly ChartSanitizer _sanitizer = new();
 
-    private ChartData Sanitize(JsonNode chart) => _sanitizer.Sanitize(chart.ToElement());
+    private ChartDataDto Sanitize(JsonNode chart) => _sanitizer.Sanitize(chart.ToElement());
 
     private ChartNodeData? SanitizeData(string type, JsonObject data) =>
         Sanitize(Chart([Node(1, type, data)], [])).Nodes.SingleOrDefault()?.Data;

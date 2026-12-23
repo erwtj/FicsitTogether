@@ -2,18 +2,22 @@ using System.Reflection;
 
 namespace FicsitTogether.Api.Endpoints;
 
-public static class EndpointDiscovery
+/// <summary>Finds every class in this project that extends <see cref="Endpoint{TRequest,TResult}"/>.</summary>
+internal static class EndpointDiscovery
 {
     private static readonly MethodInfo MapMethod =
         typeof(EndpointDiscovery).GetMethod(nameof(Map), BindingFlags.NonPublic | BindingFlags.Static)!;
 
-    /// <summary>Maps every class in the assembly that extends <see cref="Endpoint{TRequest,TResult}"/>.</summary>
-    public static IEndpointRouteBuilder MapEndpoints(this IEndpointRouteBuilder routes, Assembly assembly)
+    public static IServiceCollection AddEndpoints(this IServiceCollection services)
     {
-        foreach (var type in assembly.GetTypes().Where(type => !type.IsAbstract))
-        {
-            if (FindEndpointBase(type) is not { } endpointBase) continue;
+        foreach (var (type, _) in FindEndpoints()) services.AddScoped(type);
+        return services;
+    }
 
+    public static IEndpointRouteBuilder MapEndpoints(this IEndpointRouteBuilder routes)
+    {
+        foreach (var (type, endpointBase) in FindEndpoints())
+        {
             var route = type.GetCustomAttribute<EndpointRouteAttribute>()
                 ?? throw new InvalidOperationException($"{type.Name} is an endpoint without a route. Add [Get], [Post], [Put] or [Delete].");
 
@@ -21,6 +25,14 @@ public static class EndpointDiscovery
         }
 
         return routes;
+    }
+
+    private static IEnumerable<(Type Type, Type EndpointBase)> FindEndpoints()
+    {
+        foreach (var type in typeof(EndpointDiscovery).Assembly.GetTypes().Where(type => !type.IsAbstract))
+        {
+            if (FindEndpointBase(type) is { } endpointBase) yield return (type, endpointBase);
+        }
     }
 
     private static Type? FindEndpointBase(Type type)
@@ -36,14 +48,10 @@ public static class EndpointDiscovery
     private static void Map<TEndpoint, TRequest, TResult>(IEndpointRouteBuilder routes, EndpointRouteAttribute route)
         where TEndpoint : Endpoint<TRequest, TResult>
         where TRequest : notnull
-        where TResult : IResult
-    {
-        var create = ActivatorUtilities.CreateFactory<TEndpoint>([]);
-
+        where TResult : IResult =>
         routes
             .MapMethods(route.Pattern, [route.Method], ([AsParameters] TRequest request, HttpContext context) =>
-                create(context.RequestServices, []).HandleAsync(request, context.RequestAborted))
+                context.RequestServices.GetRequiredService<TEndpoint>().HandleAsync(request, context.RequestAborted))
             .WithName(typeof(TEndpoint).Name)
             .WithMetadata([.. typeof(TEndpoint).GetCustomAttributes(inherit: true)]);
-    }
 }

@@ -1,6 +1,6 @@
-using FicsitTogether.Core.Abstractions;
-using FicsitTogether.Core.Entities;
 using FicsitTogether.Core.Users;
+using FicsitTogether.Database.Entities;
+using FicsitTogether.Database.Repositories;
 using Microsoft.Extensions.Logging.Testing;
 
 namespace FicsitTogether.UnitTests.Users;

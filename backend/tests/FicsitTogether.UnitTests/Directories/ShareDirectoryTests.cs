@@ -1,7 +1,7 @@
-using FicsitTogether.Core.Abstractions;
 using FicsitTogether.Core.Common;
 using FicsitTogether.Core.Directories;
-using FicsitTogether.Core.Entities;
+using FicsitTogether.Database.Entities;
+using FicsitTogether.Database.Repositories;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace FicsitTogether.UnitTests.Directories;

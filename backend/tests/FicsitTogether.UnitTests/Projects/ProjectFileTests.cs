@@ -1,8 +1,8 @@
 using System.Text;
 using System.Text.Json.Nodes;
-using FicsitTogether.Core;
 using FicsitTogether.Core.Common;
 using FicsitTogether.Core.Projects;
+using FicsitTogether.DtoLib;
 using FicsitTogether.UnitTests.Charts;
 
 namespace FicsitTogether.UnitTests.Projects;

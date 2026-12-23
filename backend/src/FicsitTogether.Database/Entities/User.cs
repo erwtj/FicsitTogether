@@ -1,4 +1,4 @@
-namespace FicsitTogether.Core.Entities;
+namespace FicsitTogether.Database.Entities;
 
 public sealed class User
 {

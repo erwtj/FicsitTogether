@@ -1,6 +1,6 @@
 using System.Text.Json;
 using FicsitTogether.Core.Collaboration.Yjs;
-using FicsitTogether.Core.Entities;
+using FicsitTogether.Database.Entities;
 using YDotNet.Document;
 using YDotNet.Document.Cells;
 using YDotNet.Document.Options;

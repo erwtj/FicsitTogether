@@ -1,4 +1,5 @@
 using FicsitTogether.Core.Abstractions;
+using FicsitTogether.Database.Repositories;
 using MediatR;
 
 namespace FicsitTogether.Core.Common;

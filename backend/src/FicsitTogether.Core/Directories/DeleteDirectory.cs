@@ -1,5 +1,6 @@
 using FicsitTogether.Core.Abstractions;
 using FicsitTogether.Core.Common;
+using FicsitTogether.Database.Repositories;
 using MediatR;
 using Microsoft.Extensions.Logging;
 

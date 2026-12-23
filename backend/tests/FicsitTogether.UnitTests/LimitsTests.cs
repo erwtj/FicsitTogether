@@ -1,7 +1,7 @@
 using System.Data;
 using System.Reflection;
 using System.Text.RegularExpressions;
-using FicsitTogether.Core;
+using FicsitTogether.DtoLib;
 
 namespace FicsitTogether.UnitTests;
 

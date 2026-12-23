@@ -1,6 +1,8 @@
 using FicsitTogether.Core.Abstractions;
 using FicsitTogether.Core.Common;
-using FicsitTogether.Core.Entities;
+using FicsitTogether.Database.Entities;
+using FicsitTogether.Database.Repositories;
+using FicsitTogether.DtoLib;
 using FluentValidation;
 using MediatR;
 using Microsoft.Extensions.Logging;
@@ -24,7 +26,7 @@ internal sealed class CreateDirectoryHandler(IDirectoryRepository directories, I
 {
     public async Task<DirectoryDto> Handle(CreateDirectoryCommand request, CancellationToken cancellationToken)
     {
-        var parent = await directories.GetAncestryAsync(request.DirectoryId, cancellationToken);
+        var parent = new DirectoryAncestry(await directories.GetAncestryAsync(request.DirectoryId, cancellationToken));
         if (!parent.Exists) throw new NotFoundException("Directory not found.");
 
         if (parent.Depth >= Limits.MaxDirectoryDepth)

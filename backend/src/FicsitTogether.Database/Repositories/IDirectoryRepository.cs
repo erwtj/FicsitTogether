@@ -1,15 +1,14 @@
-using FicsitTogether.Core.Directories;
-using FicsitTogether.Core.Entities;
-using FicsitTogether.Core.Users;
+using FicsitTogether.Database.Entities;
+using FicsitTogether.DtoLib;
 
-namespace FicsitTogether.Core.Abstractions;
+namespace FicsitTogether.Database.Repositories;
 
 public interface IDirectoryRepository
 {
     Task<ProjectDirectory?> GetAsync(Guid id, CancellationToken cancellationToken);
 
-    /// <summary>The directory itself and everything above it. Empty when the directory does not exist.</summary>
-    Task<DirectoryAncestry> GetAncestryAsync(Guid id, CancellationToken cancellationToken);
+    /// <summary>The directory itself and everything above it, ending with the root directory. Empty when the directory does not exist.</summary>
+    Task<IReadOnlyList<ProjectDirectory>> GetAncestryAsync(Guid id, CancellationToken cancellationToken);
 
     /// <summary>Which of the given directories are shared with the user directly, so not through a parent.</summary>
     Task<IReadOnlySet<Guid>> GetSharedIdsAsync(Guid userId, IEnumerable<Guid> directoryIds, CancellationToken cancellationToken);
@@ -24,7 +23,7 @@ public interface IDirectoryRepository
     Task DeleteAsync(Guid id, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<SharedDirectoryDto>> GetSharedWithUserAsync(Guid userId, CancellationToken cancellationToken);
-    Task<IReadOnlyList<MinimalUserDto>> GetUsersWithAccessAsync(Guid directoryId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<MinimalUserInfoDto>> GetUsersWithAccessAsync(Guid directoryId, CancellationToken cancellationToken);
     Task<bool> IsSharedWithAsync(Guid directoryId, Guid userId, CancellationToken cancellationToken);
     Task ShareAsync(Guid directoryId, Guid userId, CancellationToken cancellationToken);
 

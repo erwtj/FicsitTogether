@@ -1,7 +1,8 @@
 using System.Collections.Concurrent;
-using FicsitTogether.Core.Abstractions;
 using FicsitTogether.Core.Charts;
-using FicsitTogether.Core.Entities;
+using FicsitTogether.Database.Entities;
+using FicsitTogether.Database.Repositories;
+using FicsitTogether.DtoLib;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -77,7 +78,7 @@ public sealed class ProjectSessionManager(
         return new ProjectSession(projectId, project, broadcaster, SaveAsync, _ => _sessions.TryRemove(projectId, out Lazy<Task<ProjectSession>>? _), sanitizer, time, _sessionLogger);
     }
 
-    private async Task SaveAsync(Guid projectId, string name, string description, ChartData chart, CancellationToken cancellationToken)
+    private async Task SaveAsync(Guid projectId, string name, string description, ChartDataDto chart, CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<IProjectRepository>().SaveContentAsync(projectId, name, description, chart, cancellationToken);

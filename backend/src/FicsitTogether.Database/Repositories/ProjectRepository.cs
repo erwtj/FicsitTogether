@@ -1,8 +1,6 @@
 using System.Text.Json;
-using FicsitTogether.Core.Abstractions;
-using FicsitTogether.Core.Charts;
-using FicsitTogether.Core.Entities;
-using FicsitTogether.Core.Projects;
+using FicsitTogether.Database.Entities;
+using FicsitTogether.DtoLib;
 using Microsoft.EntityFrameworkCore;
 
 namespace FicsitTogether.Database.Repositories;
@@ -47,7 +45,7 @@ internal sealed class ProjectRepository(AppDbContext db) : IProjectRepository
         await db.SaveChangesAsync(cancellationToken);
     }
 
-    public Task SaveContentAsync(Guid id, string name, string description, ChartData chart, CancellationToken cancellationToken)
+    public Task SaveContentAsync(Guid id, string name, string description, ChartDataDto chart, CancellationToken cancellationToken)
     {
         var json = chart.ToJson();
         return Projects.Where(project => project.Id == id).ExecuteUpdateAsync(update => update

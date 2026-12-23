@@ -9,24 +9,23 @@ internal static class PublicRateLimit
 {
     public const string Policy = "public";
 
-    public static IServiceCollection AddPublicRateLimit(this IServiceCollection services, AppSettings settings) =>
-        services.AddRateLimiter(options =>
-        {
-            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-            options.AddPolicy(Policy, context => RateLimitPartition.GetFixedWindowLimiter(
-                context.Connection.RemoteIpAddress?.ToString() ?? "",
-                _ => new FixedWindowRateLimiterOptions
-                {
-                    PermitLimit = settings.PublicRateLimitMaxRequests,
-                    Window = settings.PublicRateLimitWindow,
-                }));
-            options.OnRejected = async (rejected, cancellationToken) =>
+    public static void AddPublicPolicy(this RateLimiterOptions options, AppSettings settings)
+    {
+        options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+        options.AddPolicy(Policy, context => RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "",
+            _ => new FixedWindowRateLimiterOptions
             {
-                var response = rejected.HttpContext.Response;
-                if (rejected.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
-                    response.Headers.RetryAfter = Math.Ceiling(retryAfter.TotalSeconds).ToString(CultureInfo.InvariantCulture);
+                PermitLimit = settings.PublicRateLimitMaxRequests,
+                Window = settings.PublicRateLimitWindow,
+            }));
+        options.OnRejected = async (rejected, cancellationToken) =>
+        {
+            var response = rejected.HttpContext.Response;
+            if (rejected.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+                response.Headers.RetryAfter = Math.Ceiling(retryAfter.TotalSeconds).ToString(CultureInfo.InvariantCulture);
 
-                await response.WriteAsJsonAsync(new MessageResponse("Too many requests. Please try again shortly."), cancellationToken);
-            };
-        });
+            await response.WriteAsJsonAsync(new MessageResponse("Too many requests. Please try again shortly."), cancellationToken);
+        };
+    }
 }

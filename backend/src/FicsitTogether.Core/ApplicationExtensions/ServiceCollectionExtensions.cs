@@ -2,17 +2,20 @@ using FicsitTogether.Core.Charts;
 using FicsitTogether.Core.Collaboration;
 using FicsitTogether.Core.Common;
 using FicsitTogether.Core.Projects;
+using FicsitTogether.Database.ApplicationExtensions;
 using FluentValidation;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
-namespace FicsitTogether.Core;
+namespace FicsitTogether.Core.ApplicationExtensions;
 
-public static class DependencyInjection
+public static class ServiceCollectionExtensions
 {
-    public static IServiceCollection AddCore(this IServiceCollection services)
+    /// <summary>Adds the handlers with their validators, and the services they use.</summary>
+    public static IServiceCollection AddFicsitTogetherCore(this IServiceCollection services, IConfiguration configuration)
     {
-        var assembly = typeof(DependencyInjection).Assembly;
+        var assembly = typeof(ServiceCollectionExtensions).Assembly;
 
         services.AddValidatorsFromAssembly(assembly, includeInternalTypes: true);
         services.AddMediatR(options => options
@@ -26,6 +29,10 @@ public static class DependencyInjection
         services.AddSingleton<ChartSanitizer>();
         services.AddSingleton<ProjectSessionManager>();
         services.TryAddSingleton(TimeProvider.System);
-        return services;
+
+        return services.AddDependencies(configuration);
     }
+
+    private static IServiceCollection AddDependencies(this IServiceCollection services, IConfiguration configuration) =>
+        services.AddFicsitTogetherDatabase(configuration);
 }

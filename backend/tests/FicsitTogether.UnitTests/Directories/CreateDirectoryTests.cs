@@ -1,8 +1,8 @@
-using FicsitTogether.Core;
-using FicsitTogether.Core.Abstractions;
 using FicsitTogether.Core.Common;
 using FicsitTogether.Core.Directories;
-using FicsitTogether.Core.Entities;
+using FicsitTogether.Database.Entities;
+using FicsitTogether.Database.Repositories;
+using FicsitTogether.DtoLib;
 using FluentValidation.TestHelper;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -22,7 +22,7 @@ public class CreateDirectoryTests
     }
 
     private void SetPath(IReadOnlyList<ProjectDirectory> path) =>
-        _directories.GetAncestryAsync(_parent.Id, Arg.Any<CancellationToken>()).Returns(new DirectoryAncestry(path));
+        _directories.GetAncestryAsync(_parent.Id, Arg.Any<CancellationToken>()).Returns(path);
 
     private Task<DirectoryDto> CreateAsync() =>
         new CreateDirectoryHandler(_directories, _owner.AsCurrent(), NullLogger<CreateDirectoryHandler>.Instance)

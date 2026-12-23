@@ -1,6 +1,6 @@
-using FicsitTogether.Core.Entities;
+using FicsitTogether.Database.Entities;
 
-namespace FicsitTogether.Core.Abstractions;
+namespace FicsitTogether.Database.Repositories;
 
 public interface IUserRepository
 {

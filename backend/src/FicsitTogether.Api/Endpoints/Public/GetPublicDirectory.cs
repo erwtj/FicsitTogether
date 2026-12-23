@@ -1,6 +1,7 @@
 using FicsitTogether.Api.Endpoints.Directories;
 using FicsitTogether.Api.Infrastructure;
 using FicsitTogether.Core.Directories;
+using FicsitTogether.DtoLib;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.HttpResults;

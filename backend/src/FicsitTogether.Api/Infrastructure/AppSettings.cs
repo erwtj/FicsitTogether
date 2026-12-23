@@ -8,7 +8,6 @@ public sealed record AppSettings
 
     /// <summary>Uses cert.pem and cert.key from the working directory.</summary>
     public required bool Https { get; init; }
-    public required string DatabaseUrl { get; init; }
 
     public required string Auth0Audience { get; init; }
     public required string Auth0Domain { get; init; }
@@ -38,7 +37,6 @@ public sealed record AppSettings
             ApiPort = Positive("API_PORT", 3000),
             CorsOrigin = Text("CORS_ORIGIN", "http://localhost:5173"),
             Https = configuration["HTTPS"] == "true",
-            DatabaseUrl = Text("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/ficsittogether"),
             Auth0Audience = Text("AUTH0_AUDIENCE", "AUTH0-AUDIENCE"),
             Auth0Domain = Text("AUTH0_DOMAIN", "AUTH0-DOMAIN"),
             Auth0ManagementClientId = Text("AUTH0_MGMT_CLIENT_ID", "AUTH0-MGMT-CLIENT-ID"),

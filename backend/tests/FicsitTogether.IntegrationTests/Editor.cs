@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using FicsitTogether.Api.Collaboration;
+using FicsitTogether.DtoLib;
 using FicsitTogether.UnitTests.Collaboration;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.SignalR.Client;
@@ -14,7 +15,7 @@ namespace FicsitTogether.IntegrationTests;
 internal sealed class Editor : IAsyncDisposable
 {
     private readonly HubConnection _connection;
-    private readonly TaskCompletionSource<IdentityMessage> _identity = new();
+    private readonly TaskCompletionSource<AwarenessIdentityDto> _identity = new();
     private readonly TaskCompletionSource _closed = new();
     private readonly Channel<byte[]> _changed = Channel.CreateUnbounded<byte[]>();
     private readonly Lock _lock = new();
@@ -22,7 +23,7 @@ internal sealed class Editor : IAsyncDisposable
     private Editor(HubConnection connection)
     {
         _connection = connection;
-        connection.On<IdentityMessage>(nameof(IProjectClient.ReceiveIdentity), identity => _identity.TrySetResult(identity));
+        connection.On<AwarenessIdentityDto>(nameof(IProjectClient.ReceiveIdentity), identity => _identity.TrySetResult(identity));
         connection.On<byte[]>(nameof(IProjectClient.ReceiveUpdate), update =>
         {
             lock (_lock) Document.Apply(update);
@@ -44,7 +45,7 @@ internal sealed class Editor : IAsyncDisposable
 
     public ConcurrentDictionary<ulong, JsonElement> Awareness { get; } = new();
 
-    public Task<IdentityMessage> Identity => _identity.Task.WaitAsync(Timeout);
+    public Task<AwarenessIdentityDto> Identity => _identity.Task.WaitAsync(Timeout);
 
     public Task Closed => _closed.Task.WaitAsync(Timeout);
 

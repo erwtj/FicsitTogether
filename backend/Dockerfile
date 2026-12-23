@@ -8,6 +8,7 @@ WORKDIR /workspace/backend
 
 # Copy project files first for layer caching
 COPY backend/global.json backend/Directory.Build.props backend/Directory.Packages.props ./
+COPY backend/src/FicsitTogether.DtoLib/FicsitTogether.DtoLib.csproj     ./src/FicsitTogether.DtoLib/
 COPY backend/src/FicsitTogether.Core/FicsitTogether.Core.csproj         ./src/FicsitTogether.Core/
 COPY backend/src/FicsitTogether.Database/FicsitTogether.Database.csproj ./src/FicsitTogether.Database/
 COPY backend/src/FicsitTogether.Api/FicsitTogether.Api.csproj           ./src/FicsitTogether.Api/

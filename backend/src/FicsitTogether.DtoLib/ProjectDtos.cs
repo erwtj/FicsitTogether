@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace FicsitTogether.Core.Projects;
+namespace FicsitTogether.DtoLib;
 
 // These must stay the same as the types in dtolib/src/index.ts
 

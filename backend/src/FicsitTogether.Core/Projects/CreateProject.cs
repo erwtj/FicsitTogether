@@ -1,7 +1,8 @@
 using FicsitTogether.Core.Abstractions;
-using FicsitTogether.Core.Charts;
 using FicsitTogether.Core.Common;
-using FicsitTogether.Core.Entities;
+using FicsitTogether.Database.Entities;
+using FicsitTogether.Database.Repositories;
+using FicsitTogether.DtoLib;
 using FluentValidation;
 using MediatR;
 using Microsoft.Extensions.Logging;
@@ -40,7 +41,7 @@ internal sealed class CreateProjectHandler(
             DirectoryId = request.DirectoryId,
             Name = request.Name!,
             Description = request.Description!,
-            Chart = ChartData.Empty.ToJson(),
+            Chart = ChartDataDto.Empty.ToJson(),
         };
         await projects.CreateAsync(project, cancellationToken);
         logger.ProjectCreated(currentUser.User.Id, project.Id, project.DirectoryId);

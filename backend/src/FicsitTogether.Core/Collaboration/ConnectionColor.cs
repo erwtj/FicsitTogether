@@ -1,15 +1,4 @@
-using FicsitTogether.Core.Users;
-
 namespace FicsitTogether.Core.Collaboration;
-
-/// <summary>
-/// Who a connection belongs to. Someone with two tabs open has two of these, each with its own color. Everyone in the
-/// project can see this, so never add more of a user than the id and username.
-/// </summary>
-public sealed record AwarenessIdentity(MinimalUserDto User, string Color);
-
-/// <summary>What everyone in a project knows about each other.</summary>
-internal sealed record AwarenessState(MinimalUserDto User, string Color, IReadOnlyList<string> SelectedNodes);
 
 internal static class ConnectionColor
 {

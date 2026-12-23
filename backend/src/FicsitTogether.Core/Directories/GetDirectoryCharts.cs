@@ -1,6 +1,6 @@
 using System.Text.Json;
-using FicsitTogether.Core.Abstractions;
 using FicsitTogether.Core.Common;
+using FicsitTogether.Database.Repositories;
 using MediatR;
 
 namespace FicsitTogether.Core.Directories;

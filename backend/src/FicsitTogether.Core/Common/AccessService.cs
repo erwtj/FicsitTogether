@@ -1,5 +1,6 @@
-using FicsitTogether.Core.Abstractions;
-using FicsitTogether.Core.Entities;
+using FicsitTogether.Core.Directories;
+using FicsitTogether.Database.Entities;
+using FicsitTogether.Database.Repositories;
 
 namespace FicsitTogether.Core.Common;
 
@@ -9,7 +10,7 @@ public sealed class AccessService(IDirectoryRepository directories, IProjectRepo
     {
         if (user.RootDirectoryId == directoryId) return true;
 
-        var ancestry = await directories.GetAncestryAsync(directoryId, cancellationToken);
+        var ancestry = await GetAncestryAsync(directoryId, cancellationToken);
         var sharedIds = await directories.GetSharedIdsAsync(user.Id, ancestry.Directories.Select(d => d.Id), cancellationToken);
         return ancestry.CanBeEditedBy(user.Id, sharedIds);
     }
@@ -21,7 +22,7 @@ public sealed class AccessService(IDirectoryRepository directories, IProjectRepo
     }
 
     public async Task<bool> IsPublicDirectoryAsync(Guid directoryId, CancellationToken cancellationToken) =>
-        (await directories.GetAncestryAsync(directoryId, cancellationToken)).IsPublic;
+        (await GetAncestryAsync(directoryId, cancellationToken)).IsPublic;
 
     public async Task<bool> IsPublicProjectAsync(Guid projectId, CancellationToken cancellationToken)
     {
@@ -29,4 +30,7 @@ public sealed class AccessService(IDirectoryRepository directories, IProjectRepo
         if (project is null) return false;
         return project.Public || await IsPublicDirectoryAsync(project.DirectoryId, cancellationToken);
     }
+
+    private async Task<DirectoryAncestry> GetAncestryAsync(Guid directoryId, CancellationToken cancellationToken) =>
+        new(await directories.GetAncestryAsync(directoryId, cancellationToken));
 }

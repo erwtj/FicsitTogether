@@ -1,6 +1,7 @@
 using FicsitTogether.Api.Endpoints.Projects;
 using FicsitTogether.Api.Infrastructure;
 using FicsitTogether.Core.Projects;
+using FicsitTogether.DtoLib;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.HttpResults;

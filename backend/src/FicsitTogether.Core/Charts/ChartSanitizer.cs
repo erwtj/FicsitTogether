@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using FicsitTogether.DtoLib;
 
 namespace FicsitTogether.Core.Charts;
 
@@ -26,26 +27,26 @@ public sealed partial class ChartSanitizer
 
     public static bool IsNodeId(string id) => NodeIdRegex.IsMatch(id);
 
-    public ChartData Sanitize(JsonElement chart) => Sanitize(Array(chart, "nodes"), Array(chart, "edges"));
+    public ChartDataDto Sanitize(JsonElement chart) => Sanitize(Array(chart, "nodes"), Array(chart, "edges"));
 
-    public ChartData Sanitize(IEnumerable<JsonElement> rawNodes, IEnumerable<JsonElement> rawEdges)
+    public ChartDataDto Sanitize(IEnumerable<JsonElement> rawNodes, IEnumerable<JsonElement> rawEdges)
     {
-        var nodes = new OrderedDictionary<string, ChartNode>();
+        var nodes = new OrderedDictionary<string, NodeDto>();
         foreach (var raw in rawNodes.Take(Limits.MaxChartNodes))
         {
             if (SanitizeNode(raw) is { } node) nodes.TryAdd(node.Id, node);
         }
 
-        var edges = new OrderedDictionary<string, ChartEdge>();
+        var edges = new OrderedDictionary<string, EdgeDto>();
         foreach (var raw in rawEdges.Take(Limits.MaxChartEdges))
         {
             if (SanitizeEdge(raw, nodes) is { } edge) edges.TryAdd(edge.Id, edge);
         }
 
-        return new ChartData([.. nodes.Values], [.. edges.Values]);
+        return new ChartDataDto([.. nodes.Values], [.. edges.Values]);
     }
 
-    private static ChartNode? SanitizeNode(JsonElement raw)
+    private static NodeDto? SanitizeNode(JsonElement raw)
     {
         if (!TryGetString(raw, "id", out var id) || !IsNodeId(id)) return null;
         if (!TryGetString(raw, "type", out var type)) return null;
@@ -63,7 +64,7 @@ public sealed partial class ChartSanitizer
         };
         if (data is null) return null;
 
-        return new ChartNode(
+        return new NodeDto(
             id,
             type,
             new ChartPosition(Math.Clamp(x, -MaxCoordinate, MaxCoordinate), Math.Clamp(y, -MaxCoordinate, MaxCoordinate)),
@@ -114,7 +115,7 @@ public sealed partial class ChartSanitizer
         return building is null || building.PowerProduction == 0 ? null : new PowerNodeData(recipe.ClassName);
     }
 
-    private static ChartEdge? SanitizeEdge(JsonElement raw, IReadOnlyDictionary<string, ChartNode> nodes)
+    private static EdgeDto? SanitizeEdge(JsonElement raw, IReadOnlyDictionary<string, NodeDto> nodes)
     {
         if (!TryGetString(raw, "id", out var id) || !EdgeIdRegex.IsMatch(id)) return null;
 
@@ -132,7 +133,7 @@ public sealed partial class ChartSanitizer
             .OfType<MovablePoint>()
             .ToList();
 
-        return new ChartEdge(id, EdgeType, source, target, sourceHandle, targetHandle, new ChartEdgeData(throughput, points.Count > 0 ? points : null));
+        return new EdgeDto(id, EdgeType, source, target, sourceHandle, targetHandle, new ChartEdgeData(throughput, points.Count > 0 ? points : null));
     }
 
     private static MovablePoint? SanitizeMovablePoint(JsonElement raw)
@@ -160,7 +161,7 @@ public sealed partial class ChartSanitizer
         _ => 0,
     };
 
-    private static bool HasHandle(ChartNode node, string direction, int count, string handle)
+    private static bool HasHandle(NodeDto node, string direction, int count, string handle)
     {
         for (var i = 0; i < count; i++)
         {

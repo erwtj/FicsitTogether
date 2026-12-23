@@ -1,7 +1,7 @@
 using System.Text.Json;
 using FicsitTogether.Core.Collaboration;
 using FicsitTogether.Core.Collaboration.Yjs;
-using FicsitTogether.Core.Entities;
+using FicsitTogether.Database.Entities;
 using FicsitTogether.UnitTests.Charts;
 using static FicsitTogether.UnitTests.Charts.TestChart;
 

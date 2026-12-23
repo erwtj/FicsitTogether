@@ -1,13 +1,13 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace FicsitTogether.Core.Charts;
+namespace FicsitTogether.DtoLib;
 
 // The chart as it is stored and sent. Must stay the same as the types in dtolib/src/index.ts
 
-public sealed record ChartData(IReadOnlyList<ChartNode> Nodes, IReadOnlyList<ChartEdge> Edges)
+public sealed record ChartDataDto(IReadOnlyList<NodeDto> Nodes, IReadOnlyList<EdgeDto> Edges)
 {
-    public static ChartData Empty { get; } = new([], []);
+    public static ChartDataDto Empty { get; } = new([], []);
 
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
     {
@@ -19,7 +19,7 @@ public sealed record ChartData(IReadOnlyList<ChartNode> Nodes, IReadOnlyList<Cha
 
 public sealed record ChartPosition(double X, double Y);
 
-public sealed record ChartNode(string Id, string Type, ChartPosition Position, ChartNodeData Data, double Width, double Height);
+public sealed record NodeDto(string Id, string Type, ChartPosition Position, ChartNodeData Data, double Width, double Height);
 
 // Without a discriminator: the type is a field of the node, not of the data
 [JsonDerivedType(typeof(RecipeNodeData))]
@@ -39,7 +39,7 @@ public sealed record EndNodeData(string ItemClassName, bool SinkOutput) : ChartN
 
 public sealed record PowerNodeData(string RecipeClassName) : ChartNodeData;
 
-public sealed record ChartEdge(
+public sealed record EdgeDto(
     string Id,
     string Type,
     string Source,

@@ -1,5 +1,4 @@
-using FicsitTogether.Core.Abstractions;
-using FicsitTogether.Core.Entities;
+using FicsitTogether.Database.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace FicsitTogether.Database.Repositories;

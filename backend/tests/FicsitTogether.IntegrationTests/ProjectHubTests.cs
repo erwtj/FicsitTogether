@@ -39,7 +39,7 @@ public class ProjectHubTests
 
         var identity = await editor.Identity;
         identity.User.Username.ShouldBe(_owner.Username);
-        identity.User.Id.ShouldBe((await _owner.IdAsync()).ToString());
+        identity.User.Id.ShouldBe(await _owner.IdAsync());
         identity.Color.ShouldNotBeEmpty();
         editor.Document.Keys("nodes").ShouldBe([NodeId(1), NodeId(2)]);
         JsonElement.DeepEquals(editor.Document.Get("edges", EdgeId(1))!.Value, Edge(1, 1, 2).ToElement()).ShouldBeTrue();

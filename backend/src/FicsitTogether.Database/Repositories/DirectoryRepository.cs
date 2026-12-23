@@ -1,7 +1,5 @@
-using FicsitTogether.Core.Abstractions;
-using FicsitTogether.Core.Directories;
-using FicsitTogether.Core.Entities;
-using FicsitTogether.Core.Users;
+using FicsitTogether.Database.Entities;
+using FicsitTogether.DtoLib;
 using Microsoft.EntityFrameworkCore;
 
 namespace FicsitTogether.Database.Repositories;
@@ -13,7 +11,7 @@ internal sealed class DirectoryRepository(AppDbContext db) : IDirectoryRepositor
     public Task<ProjectDirectory?> GetAsync(Guid id, CancellationToken cancellationToken) =>
         Directories.SingleOrDefaultAsync(directory => directory.Id == id, cancellationToken);
 
-    public async Task<DirectoryAncestry> GetAncestryAsync(Guid id, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<ProjectDirectory>> GetAncestryAsync(Guid id, CancellationToken cancellationToken)
     {
         // Entity Framework has no recursive queries. This one stops at the root directory, which is its own parent
         var directories = await db.Directories.FromSql($"""
@@ -35,7 +33,7 @@ internal sealed class DirectoryRepository(AppDbContext db) : IDirectoryRepositor
             path.Add(next);
         }
 
-        return new DirectoryAncestry(path);
+        return path;
     }
 
     public async Task<IReadOnlySet<Guid>> GetSharedIdsAsync(Guid userId, IEnumerable<Guid> directoryIds, CancellationToken cancellationToken) =>
@@ -83,13 +81,13 @@ internal sealed class DirectoryRepository(AppDbContext db) : IDirectoryRepositor
             select new SharedDirectoryDto(directory.Id, directory.Name, directory.ParentDirectoryId, directory.Public, owner.Username, owner.Id)
         ).ToListAsync(cancellationToken);
 
-    public async Task<IReadOnlyList<MinimalUserDto>> GetUsersWithAccessAsync(Guid directoryId, CancellationToken cancellationToken) =>
+    public async Task<IReadOnlyList<MinimalUserInfoDto>> GetUsersWithAccessAsync(Guid directoryId, CancellationToken cancellationToken) =>
         await (
             from share in db.DirectoryShares
             join user in db.Users on share.UserId equals user.Id
             join directory in db.Directories on share.DirectoryId equals directory.Id
             where share.DirectoryId == directoryId && share.UserId != directory.OwnerId
-            select new MinimalUserDto(user.Id, user.Username)
+            select new MinimalUserInfoDto(user.Id, user.Username)
         ).ToListAsync(cancellationToken);
 
     public Task<bool> IsSharedWithAsync(Guid directoryId, Guid userId, CancellationToken cancellationToken) =>
