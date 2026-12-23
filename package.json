@@ -4,8 +4,7 @@
   "workspaces": [
     "dtolib",
     "ficlib",
-    "frontend",
-    "backend"
+    "frontend"
   ],
   "scripts": {
     "build": "npm run build -ws",

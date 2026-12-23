@@ -1,5 +1,5 @@
 ﻿import { useState, useEffect, useCallback } from "react";
-import { useYjsDoc } from "../context/YjsContext";
+import { useYjsContext } from "../context/YjsContext";
 
 export type DocumentMetadata = {
     name: string;
@@ -7,13 +7,16 @@ export type DocumentMetadata = {
     parentDirectoryId?: string;
 };
 
+// The server refuses texts with this character, because they can't be saved
+const withoutNulls = (text: string) => text.replaceAll("\0", "");
+
 /**
  * Reads and writes the "metadata" Y.Map in the shared Yjs doc.
  * Polls until the doc is ready (the ref is populated asynchronously by
  * useYjsSync), then subscribes via Y.Map.observe so updates are reactive.
  */
 export function useYjsMetadata() {
-    const ydocRef = useYjsDoc();
+    const { ydocRef } = useYjsContext();
     const [metadata, setMetadata] = useState<DocumentMetadata>({ name: "", description: "" });
 
     useEffect(() => {
@@ -57,7 +60,7 @@ export function useYjsMetadata() {
         (name: string) => {
             const doc = ydocRef.current;
             if (!doc) return;
-            doc.getMap<string>("metadata").set("name", name);
+            doc.getMap<string>("metadata").set("name", withoutNulls(name));
         },
         [ydocRef],
     );
@@ -66,7 +69,7 @@ export function useYjsMetadata() {
         (description: string) => {
             const doc = ydocRef.current;
             if (!doc) return;
-            doc.getMap<string>("metadata").set("description", description);
+            doc.getMap<string>("metadata").set("description", withoutNulls(description));
         },
         [ydocRef],
     );

@@ -1,5 +1,5 @@
 ﻿import { useCallback } from "react";
-import { useReactFlow, type IsValidConnection } from "@xyflow/react";
+import { useStoreApi, type IsValidConnection } from "@xyflow/react";
 import { getHandleItemClassName } from "../utils/throughput";
 
 /**
@@ -7,16 +7,17 @@ import { getHandleItemClassName } from "../utils/throughput";
  * Prevents connecting handles that carry different item types.
  */
 export function useConnectionValidation() {
-    const reactFlow = useReactFlow();
+    const store = useStoreApi();
 
     const isValidConnection = useCallback<IsValidConnection>(
         ({ source, target, sourceHandle, targetHandle }) => {
-            const sourceNode = reactFlow.getNode(source ?? "");
-            const targetNode = reactFlow.getNode(target ?? "");
+            const { nodeLookup, edges } = store.getState();
+            const sourceNode = nodeLookup.get(source ?? "");
+            const targetNode = nodeLookup.get(target ?? "");
 
             if (!sourceNode || !targetNode) return false;
             
-            const existingEdge = reactFlow.getEdges().some(edge => edge.targetHandle === targetHandle && edge.sourceHandle === sourceHandle);
+            const existingEdge = edges.some(edge => edge.targetHandle === targetHandle && edge.sourceHandle === sourceHandle);
             if (existingEdge) return false; // Prevent multiple edges between the same handles
 
             const sourceItem = getHandleItemClassName(sourceNode, sourceHandle, "source");
@@ -24,7 +25,7 @@ export function useConnectionValidation() {
 
             return !!sourceItem && !!targetItem && sourceItem === targetItem;
         },
-        [reactFlow],
+        [store],
     );
 
     return { isValidConnection };

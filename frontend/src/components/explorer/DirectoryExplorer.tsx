@@ -315,7 +315,8 @@ export const DirectoryExplorer = ({ isPublic, user, totalCounts, auth, directory
                 </div>
                 <div className="position-relative d-flex flex-row flex-nowrap gap-2 mx-4 gap-md-3 align-items-center justify-content-center" style={{ minWidth: 0 }}>
                     <Folder size={32} className="flex-shrink-0"/>
-                    {!isPublic && directory.public && <Globe size={20} className={`public-globe position-absolute default-purple flex-shrink-0`} style={{
+                    {/* Everything in the public view is public, also when it only is because of a parent directory */}
+                    {(isPublic || directory.public) && <Globe size={20} className={`public-globe position-absolute default-purple flex-shrink-0`} style={{
                         borderRadius: "50%",
                         left: "1.2rem",
                         top: "1rem",

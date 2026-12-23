@@ -36,6 +36,15 @@
     background: #2d3233;
 
     transition: background-color 0.1s;
+
+    /* These are buttons */
+    color: inherit;
+    text-align: start;
+}
+
+.itemCard:focus-visible, .recipeCard:focus-visible {
+    outline: 2px solid #b79fd1;
+    background: #393d3f;
 }
 
 .itemCard:hover, .recipeCard:hover {
@@ -72,6 +81,7 @@
 }
 
 .recipeContainer {
+    padding: 2px; /* Room for the focus outline */
     display: flex;
     flex-wrap: wrap;
     max-height: 240px;
@@ -110,6 +120,11 @@
 
 .recipe-dialog .modal-content {
     max-height: 90vh;
+}
+
+/* Keeps the search field and the cards in place while the results change */
+.recipe-dialog-fixed .modal-content {
+    height: 90vh;
 }
 
 .recipe-dialog .modal-body {

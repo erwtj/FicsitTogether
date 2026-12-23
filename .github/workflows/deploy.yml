@@ -6,7 +6,57 @@ on:
       - main
 
 jobs:
+  test-backend:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: backend/global.json
+
+      - name: Build
+        run: dotnet build backend --configuration Release
+
+      - name: Unit tests
+        run: dotnet test backend/tests/FicsitTogether.UnitTests --configuration Release --no-build
+
+      # Starts its own PostgreSQL in Docker
+      - name: Integration tests
+        run: dotnet test backend/tests/FicsitTogether.IntegrationTests --configuration Release --no-build
+
+  test-frontend:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20 # The same as in frontend/Dockerfile
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Also generates routeTree.gen.ts, which the type check needs
+      - name: Build
+        run: npm run build
+
+      - name: Type check
+        run: npx tsc -p frontend/tsconfig.app.json
+
+      - name: Tests
+        run: npm test --workspace frontend -- run
+
+  # The frontend and backend only work together when they come from the same commit, so publish neither when one is broken
   build-and-deploy:
+    needs: [test-backend, test-frontend]
     runs-on: ubuntu-latest
     environment: production
 
@@ -30,8 +80,9 @@ jobs:
           file: backend/Dockerfile
           push: true
           tags: ikno/ficsit-together-backend:latest
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # Without a scope the two images overwrite each other's cache
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
 
       - name: Build & push frontend
         uses: docker/build-push-action@v6
@@ -40,8 +91,8 @@ jobs:
           file: frontend/Dockerfile
           push: true
           tags: ikno/ficsit-together-frontend:latest
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
           build-args: |
             VITE_API_URL=${{ secrets.VITE_API_URL }}
             VITE_WS_URL=${{ secrets.VITE_WS_URL }}

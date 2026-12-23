@@ -1,16 +1,17 @@
-﻿import { memo, useCallback, useMemo, useState } from "react";
+﻿import { memo, useCallback, useContext, useMemo, useState } from "react";
 import {
     BaseEdge,
     EdgeLabelRenderer,
     getBezierPath,
     type EdgeProps,
-    useReactFlow,
     useStore,
+    useStoreApi,
 } from "@xyflow/react";
 import { getItem, getRecipe } from "ficlib";
 import { type Item } from "ficlib";
 import { isItemSolid, roundTo3Decimals } from "../../utils/throughputUtil.ts";
 import { MAX_MOVABLE_POINTS } from "dtolib";
+import { NumberInput } from "../components/NumberInput";
 import { useYjsMutation } from "../hooks/useYjsMutation";
 import {
     type ItemEdgeType,
@@ -21,6 +22,8 @@ import {
 import { getCustomBezierCurve } from "../utils/edgeUtils.ts";
 import "./ItemEdge.css";
 import { getItemIndexFromHandleId } from "../utils/idUtils.ts";
+import { nextPointId, removePoint } from "../utils/movablePoints.ts";
+import { ManySelectedContext } from "../context/ManySelectedContext.ts";
 import { Plus } from "react-bootstrap-icons";
 import { useClientSettings } from "../../hooks/useClientSettings.ts";
 
@@ -41,12 +44,16 @@ export const ItemEdge = memo(function ItemEdge({
     style,
 }: EdgeProps<ItemEdgeType>) {
     const { updateEdgeData, updateEdgeDataWithBackPropagation } = useYjsMutation();
-    const reactFlow = useReactFlow();
+    const store = useStoreApi();
+    const manySelected = useContext(ManySelectedContext);
     const { clientSettings } = useClientSettings();
 
-    // Subscribe to specific nodes so edge re-renders when node data or selection changes
-    const sourceNode = useStore((store) => store.nodeLookup.get(source));
-    const targetNode = useStore((store) => store.nodeLookup.get(target));
+    // Only what the edge needs. React Flow also replaces both nodes when it measures them, so subscribing to the
+    // nodes themselves renders every edge twice when it comes into view
+    const sourceType = useStore((state) => state.nodeLookup.get(source)?.type);
+    const sourceData = useStore((state) => state.nodeLookup.get(source)?.data);
+    const nodeSelected = useStore((state) =>
+        (state.nodeLookup.get(source)?.selected || state.nodeLookup.get(target)?.selected) ?? false);
 
     // During a drag we buffer intermediate positions in local state so the SVG
     const [dragBuffer, setDragBuffer] = useState<MovablePoint[] | null>(null);
@@ -100,19 +107,15 @@ export const ItemEdge = memo(function ItemEdge({
     }, [dragBuffer, data?.movablePoints, convertToAbsolute]);
 
     const sourceItem: Item | null = useMemo(() => {
-        if (!sourceNode) return null;
-        if (sourceNode.type === "recipe-node") {
-            const rd = sourceNode.data as RecipeNodeData;
-            const recipe = getRecipe(rd.recipeClassName);
+        if (sourceType === "recipe-node") {
+            const recipe = getRecipe((sourceData as RecipeNodeData).recipeClassName);
             const idx = getItemIndexFromHandleId(sourceHandleId ?? "");
             return getItem(recipe?.output[idx]?.name ?? "") ?? null;
         }
-        if (sourceNode.type === "item-spawner-node") {
-            const sd = sourceNode.data as ItemSpawnerNodeData;
-            return getItem(sd.itemClassName) ?? null;
-        }
+        if (sourceType === "item-spawner-node")
+            return getItem((sourceData as ItemSpawnerNodeData).itemClassName) ?? null;
         return null;
-    }, [sourceNode, sourceHandleId]);
+    }, [sourceType, sourceData, sourceHandleId]);
 
     const isFluid = sourceItem ? !isItemSolid(sourceItem) : false;
 
@@ -120,28 +123,17 @@ export const ItemEdge = memo(function ItemEdge({
     // ── Over-capacity check ────────────────────────────────────────────────
     // Read the pre-computed flag from the source node's data (set by useFactorySync).
     // Works for both recipe-node and item-spawner-node sources.
-    const outputTooHigh = useMemo(() => {
-        if (!sourceNode || !sourceHandleId) return false;
-        if (sourceNode.type === "recipe-node") {
-            const d = sourceNode.data as RecipeNodeData;
-            return d._outputOverUsed?.[sourceHandleId] ?? false;
-        }
-        if (sourceNode.type === "item-spawner-node") {
-            const d = sourceNode.data as ItemSpawnerNodeData;
-            return d._outputOverUsed?.[sourceHandleId] ?? false;
-        }
-        return false;
-    }, [sourceNode, sourceHandleId]);
+    const outputTooHigh = (sourceData as RecipeNodeData | ItemSpawnerNodeData | undefined)
+        ?._outputOverUsed?.[sourceHandleId ?? ""] ?? false;
 
     // ── Throughput input ───────────────────────────────────────────────────
     const throughput = data?.throughput ?? 0;
     const divisor = isFluid ? 1000 : 1;
-    const displayAmount = throughput === 0 ? "" : roundTo3Decimals(throughput / divisor).toString();
+    const displayAmount = roundTo3Decimals(throughput / divisor);
 
     const handleThroughputChange = useCallback(
-        (e: React.ChangeEvent<HTMLInputElement>) => {
-            const val = parseFloat(e.target.value);
-            const nextThroughput = isNaN(val) || val < 0 ? 0 : (isFluid ? val * 1000 : val);
+        (value: number) => {
+            const nextThroughput = value * divisor;
 
             if (clientSettings.autoBackPropagation) {
                 updateEdgeDataWithBackPropagation(id, nextThroughput);
@@ -150,7 +142,7 @@ export const ItemEdge = memo(function ItemEdge({
 
             updateEdgeData(id, { throughput: nextThroughput });
         },
-        [clientSettings.autoBackPropagation, id, isFluid, updateEdgeData, updateEdgeDataWithBackPropagation],
+        [clientSettings.autoBackPropagation, id, divisor, updateEdgeData, updateEdgeDataWithBackPropagation],
     );
 
     const fluidColor = isFluid && sourceItem?.fluidColor
@@ -165,7 +157,6 @@ export const ItemEdge = memo(function ItemEdge({
     };
 
     const labelStyle: React.CSSProperties = {
-        width: `${displayAmount.length === 0 ? 1.5 : displayAmount.length + 0.5}ch`,
         color: outputTooHigh ? "#ff5a5a" : "white",
         borderRadius: "10px",
     };
@@ -190,25 +181,8 @@ export const ItemEdge = memo(function ItemEdge({
         };
     }, [movablePointsAbsolute, sourceX, sourceY, targetX, targetY, basePath, baseLabelX, baseLabelY]);
 
-    const addMovablePoint = useCallback((idx: number) => {
-        const current = data?.movablePoints ?? [];
-        if (current.length >= MAX_MOVABLE_POINTS) return;
-        const middlePoint = middlePoints[idx];
-        const newId = current.length === 0 ? "label" : `${current.length}`;
-        // Convert the absolute middle point to relative coordinates
-        const { t, dx, dy } = convertToRelative(middlePoint.x, middlePoint.y);
-        const newPoint: MovablePoint = { id: newId, t, dx, dy };
-        const next = [...current];
-        next.splice(idx, 0, newPoint);
-        // Write directly to Yjs — data prop update will re-render with the new point.
-        updateEdgeData(id, { movablePoints: next });
-    }, [middlePoints, data?.movablePoints, id, updateEdgeData, convertToRelative]);
-
-    const handleDragStart = useCallback((e: React.PointerEvent<HTMLDivElement>, idx: number) => {
-        if (!e.isPrimary) return;
-        e.stopPropagation();
-        e.preventDefault();
-
+    /** Moves the point at `idx` along with the pointer. Saves nothing when it didn't move, unless the point is new */
+    const startPointDrag = useCallback((e: React.PointerEvent, points: MovablePoint[], idx: number, isNew: boolean) => {
         const pointerId = e.pointerId;
         const dragHandle = e.currentTarget;
         dragHandle.setPointerCapture(pointerId);
@@ -216,23 +190,24 @@ export const ItemEdge = memo(function ItemEdge({
         const startX = e.clientX;
         const startY = e.clientY;
 
-        const origin = (data?.movablePoints ?? [])[idx];
-        const base = [...(data?.movablePoints ?? [])];
-        const { zoom } = reactFlow.getViewport();
+        const origin = points[idx];
+        const zoom = store.getState().transform[2];
+        let changed = isNew;
         
         // Convert origin to absolute coordinates for dragging
         const originAbsolute = convertToAbsolute(origin);
 
-        // Seed the drag buffer from the current Yjs data.
-        setDragBuffer(base);
+        setDragBuffer(points);
 
         // Use a local mutable array as scratch pad so mousemove doesn't
         // create a new closure / stale-closure problem with setState.
-        const scratch = [...base];
+        const scratch = [...points];
 
         function onInputMove(moveEvent: PointerEvent) {
             if (moveEvent.pointerId !== pointerId) return;
             if (moveEvent.cancelable) moveEvent.preventDefault();
+            if (!changed && moveEvent.clientX === startX && moveEvent.clientY === startY) return;
+            changed = true;
 
             const dx = (moveEvent.clientX - startX) / zoom;
             const dy = (moveEvent.clientY - startY) / zoom;
@@ -256,57 +231,76 @@ export const ItemEdge = memo(function ItemEdge({
             // Clear drag buffer first so render falls back to data prop after Yjs commit.
             setDragBuffer(null);
             // Commit to Yjs — data prop update will take over rendering.
-            updateEdgeData(id, { movablePoints: scratch });
+            if (changed) updateEdgeData(id, { movablePoints: scratch });
         }
 
         window.addEventListener("pointermove", onInputMove, { passive: false });
         window.addEventListener("pointerup", onInputUp, { capture: true });
         window.addEventListener("pointercancel", onInputUp, { capture: true });
-    }, [data?.movablePoints, reactFlow, id, updateEdgeData, convertToAbsolute, convertToRelative]);
+    }, [store, id, updateEdgeData, convertToAbsolute, convertToRelative]);
 
-    const DraggablePoints = useCallback(() => {
-        return (
-            <>
-                {middlePoints.map((p, idx) => (
-                    <Plus key={idx}
-                          style={{
-                              transform: `translate(-50%, -50%) translate(${p.x}px, ${p.y}px)`,
-                              pointerEvents: "all",
-                              zIndex: 3,
-                          }}
-                          className="add-handle nodrag nopan"
-                          onPointerDown={(e) => {
-                              if (!e.isPrimary) return;
-                              e.stopPropagation();
-                              e.preventDefault();
-                              addMovablePoint(idx);
-                          }}/>
-                ))}
-                {movablePointsAbsolute.length > 0 &&
-                    movablePointsAbsolute.map((p, idx) => (
-                        <div
-                            key={idx}
-                            style={{
-                                transform: `translate(-50%, -50%) translate(${p.x}px, ${p.y}px)`,
-                                pointerEvents: "all",
-                                cursor: "move",
-                                zIndex: 3,
-                            }}
-                            className="position-handle nodrag nopan"
-                            onClick={(e) => e.stopPropagation()}
-                            onPointerDown={(e) => handleDragStart(e, idx)}
-                        />
-                    ))}
-            </>
-        );
-    }, [middlePoints, movablePointsAbsolute, addMovablePoint, handleDragStart]);
+    const handleDragStart = (e: React.PointerEvent, idx: number) => {
+        if (!e.isPrimary || e.button !== 0) return;
+        e.stopPropagation();
+        e.preventDefault();
+        startPointDrag(e, data?.movablePoints ?? [], idx, false);
+    };
+
+    // The new point can be dragged right away, without letting go first
+    const addMovablePoint = (e: React.PointerEvent, idx: number) => {
+        if (!e.isPrimary || e.button !== 0) return;
+        e.stopPropagation();
+        e.preventDefault();
+
+        const points = [...(data?.movablePoints ?? [])];
+        if (points.length >= MAX_MOVABLE_POINTS) return;
+        const { x, y } = middlePoints[idx];
+        points.splice(idx, 0, { id: nextPointId(points), ...convertToRelative(x, y) });
+        startPointDrag(e, points, idx, true);
+    };
+
+    // Plain JSX and not a component created in here: that would be a new component type on every render,
+    // so all handles would be removed and added again on every move
+    const draggablePoints = selected && (
+        <>
+            {middlePoints.map((p, idx) => (
+                <Plus key={`add-${idx}`}
+                      style={{
+                          transform: `translate(-50%, -50%) translate(${p.x}px, ${p.y}px)`,
+                          pointerEvents: "all",
+                          zIndex: 3,
+                      }}
+                      className="add-handle nodrag nopan"
+                      onPointerDown={(e) => addMovablePoint(e, idx)}/>
+            ))}
+            {movablePointsAbsolute.map((p, idx) => (
+                <div
+                    key={`point-${idx}`}
+                    style={{
+                        transform: `translate(-50%, -50%) translate(${p.x}px, ${p.y}px)`,
+                        pointerEvents: "all",
+                        cursor: "move",
+                        zIndex: 3,
+                    }}
+                    className="position-handle nodrag nopan"
+                    onClick={(e) => e.stopPropagation()}
+                    onPointerDown={(e) => handleDragStart(e, idx)}
+                    title="Double-click to remove"
+                    onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        updateEdgeData(id, { movablePoints: removePoint(data?.movablePoints ?? [], idx) });
+                    }}
+                />
+            ))}
+        </>
+    );
 
     // ── Render ─────────────────────────────────────────────────────────────
     return (
         <>
             <BaseEdge path={edgePath} markerEnd={markerEnd} style={pathStyle} className={`${isFluid ? "fluid-edge" : ""}`}/>
 
-            {(sourceNode?.selected || targetNode?.selected || selected) && sourceItem && (
+            {(nodeSelected || selected) && !manySelected && sourceItem && (
                 <>
                     {outputTooHigh && (
                         <circle cx="0" cy="0" r="4" id="radar">
@@ -333,21 +327,17 @@ export const ItemEdge = memo(function ItemEdge({
                         zIndex: selected ? 2 : undefined,
                     }}
                 >
-                    <input
-                        type="number"
-                        inputMode="decimal"
+                    <NumberInput
                         className="form-control fs-8 num-input text-center"
-                        placeholder="0"
                         value={displayAmount}
-                        onChange={handleThroughputChange}
+                        onCommit={handleThroughputChange}
+                        autoWidth
                         style={labelStyle}
                         onClickCapture={e => e.stopPropagation()}
                         onDoubleClickCapture={e => e.stopPropagation()}
                     />
                 </div>
-            </EdgeLabelRenderer>
-            <EdgeLabelRenderer>
-                {selected && <DraggablePoints/>}
+                {draggablePoints}
             </EdgeLabelRenderer>
         </>
     );

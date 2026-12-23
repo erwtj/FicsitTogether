@@ -1,13 +1,13 @@
-﻿import { useEffect, useRef, useCallback, useState } from "react";
+﻿import { useEffect, useState } from "react";
 import * as Y from "yjs";
-import { YMapEvent, UndoManager } from "yjs";
-import { type Node, type Edge, applyNodeChanges, applyEdgeChanges, useReactFlow } from "@xyflow/react";
-import { stripComputedFields } from "../utils/idUtils";
-
-const MESSAGE_SYNC = 0;
-const MESSAGE_AWARENESS = 1;
-const MESSAGE_SYNC_STEP_1 = 2; // Client sends state vector to server
-const MESSAGE_SYNC_STEP_2 = 3; // Server sends missing updates to client
+import { YMapEvent } from "yjs";
+import { applyAwarenessUpdate } from "y-protocols/awareness";
+import { type Node, type Edge } from "@xyflow/react";
+import { mergeRemoteNodes, mergeRemoteEdges } from "../utils/remoteMerge";
+import { createUndoManager } from "../utils/undoManager";
+import type { Presence } from "../utils/presence";
+import { createProjectConnection, type ProjectConnection } from "../utils/projectConnection";
+import { isModalOpen, isTypingTarget } from "../../utils/keyboardUtil";
 
 interface UseYjsSyncProps {
     projectId: string;
@@ -15,36 +15,42 @@ interface UseYjsSyncProps {
     ydocRef: React.RefObject<Y.Doc | null>;
     setNodes: React.Dispatch<React.SetStateAction<Node[]>>;
     setEdges: React.Dispatch<React.SetStateAction<Edge[]>>;
+    /** Positions of the nodes that are being dragged, not written to the doc yet */
+    pendingPositions: React.RefObject<Map<string, unknown>>;
+    /** Set to whether the last change of the nodes or edges came from someone else */
+    lastChangeWasRemote: React.RefObject<boolean>;
+    /** Saves positions that were changed with the arrow keys, so they can be undone */
+    flushNudges: () => void;
+    presence: Presence;
 }
 
 const LOCAL_ORIGIN = "local";
+const REMOTE_ORIGIN = "remote"; // Marks updates that came from the server, so they are not sent back
 
 const RECONNECT_DELAY_MS = -1;
 const SYNC_TIMEOUT_MS = 5000; // Timeout for initial sync to complete
+// How often to compare states with the server. Both sides answer with what the other one is missing, so if a message
+// ever got lost, everyone still ends up with the same project. It also detects a dead connection: the browser can take
+// minutes to notice that by itself, and everything done in the meantime would be lost without a warning
+const CHECK_INTERVAL_MS = 15_000;
+const MAX_UNANSWERED_CHECKS = 2;
 
-export function useYjsSync({ projectId, getAccessToken, ydocRef, setNodes, setEdges }: UseYjsSyncProps) {
-    const reactFlow = useReactFlow();
-    const wsRef = useRef<WebSocket | null>(null);
+export function useYjsSync({ projectId, getAccessToken, ydocRef, setNodes, setEdges, pendingPositions, flushNudges, lastChangeWasRemote, presence }: UseYjsSyncProps) {
     const [connected, setConnected] = useState(false);
-    const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const syncTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const destroyedRef = useRef(false);
-    // Only true after the server's initial state has been received and applied.
-    // No local updates are sent until this is set (prevents a blank doc from wiping the server)
-    const syncedRef = useRef(false);
-    const undoManagerRef = useRef<UndoManager | null>(null);
-
-    const sendUpdate = useCallback((update: Uint8Array) => {
-        console.log("Sending local update")
-        const ws = wsRef.current;
-        if (ws?.readyState === WebSocket.OPEN && syncedRef.current) {
-            const message = new Uint8Array([MESSAGE_SYNC, ...update]);
-            ws.send(message);
-        }
-    }, []);
 
     useEffect(() => {
-        destroyedRef.current = false;
+        // All of this belongs to one document and its connection, and must not be shared with the next one: the close
+        // event of the old connection comes after the new one was opened
+        let destroyed = false;
+        let connection: ProjectConnection | null = null;
+        let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+        let syncTimeout: ReturnType<typeof setTimeout> | undefined;
+        let checkInterval: ReturnType<typeof setInterval> | undefined;
+        let unansweredChecks = 0;
+        // Only true after the server's initial state has been received and applied.
+        // No local updates are sent until this is set (prevents a blank doc from wiping the server)
+        let synced = false;
+        let open = false;
 
         const doc = new Y.Doc();
         ydocRef.current = doc;
@@ -55,268 +61,202 @@ export function useYjsSync({ projectId, getAccessToken, ydocRef, setNodes, setEd
         // --- Yjs observers ---
 
         const updateNodes = (event: YMapEvent<Node>) => {
-            // Skip local changes UNLESS they're from undo/redo
-            // UndoManager uses the original transaction's origin, so we need to check if it's an undo operation
-            const isUndoRedo = event.transaction.origin === undoManagerRef.current;
-            if (event.transaction.origin === LOCAL_ORIGIN && !isUndoRedo) return;
+            lastChangeWasRemote.current = event.transaction.origin === REMOTE_ORIGIN;
+            // Local changes are already in the React Flow state. Undo and redo are not, their origin is the undo manager
+            if (event.transaction.origin === LOCAL_ORIGIN) return;
 
-            const nodeChanges: Parameters<typeof applyNodeChanges>[0] = [];
-
-            event.keysChanged.forEach(key => {
-                const newNode = nodeMap.get(key);
-                if (newNode) {
-                    const cleanNode = stripComputedFields(newNode);
-                    const existing = reactFlow.getNode(key);
-                    if (existing) {
-                        // Preserve ReactFlow internal state
-                        cleanNode.selected = existing.selected;
-                        cleanNode.width = existing.width;
-                        cleanNode.height = existing.height;
-                        cleanNode.measured = existing.measured;
-                        // Preserve locally-computed _ fields (not stored in Yjs)
-                        if (existing.data && cleanNode.data) {
-                            const ed = existing.data as Record<string, unknown>;
-                            const nd = cleanNode.data as Record<string, unknown>;
-                            for (const k of Object.keys(ed)) {
-                                if (k.startsWith("_")) nd[k] = ed[k];
-                            }
-                        }
-                        nodeChanges.push({ type: "replace", id: key, item: cleanNode });
-                    } else {
-                        // eslint-disable-next-line @typescript-eslint/no-unused-vars
-                        const { width, height, measured, ...freshNode } = cleanNode;
-                        freshNode.selected = false;
-                        nodeChanges.push({ type: "add", item: freshNode });
-                    }
-                } else {
-                    nodeChanges.push({ type: "remove", id: key });
-                }
+            const changed = new Map([...event.keysChanged].map(key => [key, nodeMap.get(key)] as const));
+            // A deleted node can come back when someone undoes that. It then has the position of the document here,
+            // so saving the old one afterwards would move it for everyone except us
+            changed.forEach((node, key) => {
+                if (!node) pendingPositions.current.delete(key);
             });
-
-            if (nodeChanges.length > 0) {
-                setNodes(prev => applyNodeChanges(nodeChanges, prev));
-            }
+            const held = new Set([...changed.keys()].filter(key => pendingPositions.current.has(key)));
+            setNodes(prev => mergeRemoteNodes(prev, changed, held));
         };
 
         const updateEdges = (event: YMapEvent<Edge>) => {
-            // Skip local changes UNLESS they're from undo/redo
-            const isUndoRedo = event.transaction.origin === undoManagerRef.current;
-            if (event.transaction.origin === LOCAL_ORIGIN && !isUndoRedo) return;
+            lastChangeWasRemote.current = event.transaction.origin === REMOTE_ORIGIN;
+            if (event.transaction.origin === LOCAL_ORIGIN) return;
 
-            const edgeChanges: Parameters<typeof applyEdgeChanges>[0] = [];
-
-            event.keysChanged.forEach(key => {
-                const newEdge = edgeMap.get(key);
-                if (newEdge) {
-                    const existing = reactFlow.getEdge(key);
-                    if (existing) {
-                        newEdge.selected = existing.selected;
-                        edgeChanges.push({ type: "replace", id: key, item: newEdge });
-                    } else {
-                        newEdge.selected = false;
-                        edgeChanges.push({ type: "add", item: newEdge });
-                    }
-                } else {
-                    edgeChanges.push({ type: "remove", id: key });
-                }
-            });
-
-            if (edgeChanges.length > 0) {
-                setEdges(prev => applyEdgeChanges(edgeChanges, prev));
-            }
+            const changed = new Map([...event.keysChanged].map(key => [key, edgeMap.get(key)] as const));
+            setEdges(prev => mergeRemoteEdges(prev, changed));
         };
 
         nodeMap.observe(updateNodes);
         edgeMap.observe(updateEdges);
 
         // Forward local Yjs changes to server
+        const sendUpdate = (update: Uint8Array, origin: unknown) => {
+            if (origin === REMOTE_ORIGIN) return;
+
+            if (synced) connection?.sendUpdate(update);
+        };
         doc.on("update", sendUpdate);
+
+        const awareness = presence.attach(doc, (update) => {
+            if (open) connection?.sendAwareness(update);
+        });
 
         // --- Undo/Redo Manager ---
 
-        const undoManager = new UndoManager([nodeMap, edgeMap], {
-            trackedOrigins: new Set([LOCAL_ORIGIN]), // Only undo local changes, not remote ones
-            captureTimeout: 500, // Group rapid changes within 500ms into a single undo step
-        });
-        undoManagerRef.current = undoManager;
+        // Only undo local changes, not remote ones. Group rapid changes within 500ms into a single undo step
+        const undoManager = createUndoManager(doc, ["nodes", "edges"], LOCAL_ORIGIN, 500);
 
         // Keyboard shortcuts for undo/redo
         const handleKeyDown = (e: KeyboardEvent) => {
-            // Don't intercept undo/redo when user is typing in an input field
-            const target = e.target as HTMLElement;
-            const isInputField = target.tagName === 'INPUT' || 
-                                 target.tagName === 'TEXTAREA' || 
-                                 target.isContentEditable;
-            
-            if (isInputField) return;
+            // Typing has its own undo, and an open window should not change the chart behind it
+            if (isTypingTarget(e.target) || isModalOpen()) return;
+            if (!e.ctrlKey && !e.metaKey) return;
+
+            // Shift and Caps Lock turn the key into an upper case letter
+            const key = e.key.toLowerCase();
 
             // Ctrl+Z or Cmd+Z (undo)
-            if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key === 'z') {
+            if (key === 'z' && !e.shiftKey) {
                 e.preventDefault();
+                flushNudges();
                 undoManager.undo();
             } 
             // Ctrl+Shift+Z or Cmd+Shift+Z or Ctrl+Y or Cmd+Y (redo)
-            else if ((e.ctrlKey || e.metaKey) && (e.shiftKey && e.key === 'z' || e.key === 'y')) {
+            else if (key === 'z' || key === 'y') {
                 e.preventDefault();
+                flushNudges();
                 undoManager.redo();
             }
         };
 
         window.addEventListener('keydown', handleKeyDown);
 
-        // --- WebSocket with auto-reconnect ---
+        // --- Connection with auto-reconnect ---
+
+        // Tells the server what we have. It answers with what we are missing, and we send what it is missing
+        const requestSync = async (current: ProjectConnection) => {
+            const response = await current.sync(Y.encodeStateVector(doc)).catch(() => null); // Only fails when it closes
+            if (!response || connection !== current) return;
+
+            unansweredChecks = 0;
+            Y.applyUpdate(doc, response.update, REMOTE_ORIGIN);
+            clearTimeout(syncTimeout);
+
+            // Mark as synced - we can now send future updates
+            synced = true;
+            current.sendUpdate(Y.encodeStateAsUpdate(doc, response.stateVector));
+        };
+
+        const handleClosed = () => {
+            connection = null;
+            open = false;
+            synced = false;
+            clearTimeout(syncTimeout);
+            clearInterval(checkInterval);
+            if (destroyed) return;
+
+            setConnected(false);
+            presence.clear();
+            // Clear undo stack on disconnect to avoid confusion when server state diverges
+            undoManager.clear();
+            console.log("Connection closed.");
+
+            if (RECONNECT_DELAY_MS > 0) {
+                reconnectTimer = setTimeout(() => void connect(), RECONNECT_DELAY_MS);
+            }
+        };
 
         const connect = async () => {
-            if (destroyedRef.current) return;
-
-            // Not synced until the server sends us its initial state
-            syncedRef.current = false;
-
             let token: string | null = null;
             try {
                 token = await getAccessToken();
             } catch (error) {
-                console.warn("Failed to get access token for websocket connection", error);
+                console.warn("Failed to get access token for the connection", error);
             }
 
-            if (destroyedRef.current) return;
+            if (destroyed) return;
 
             if (!token) {
-                setConnected(false);
-                if (!destroyedRef.current && RECONNECT_DELAY_MS > 0) {
-                    reconnectTimerRef.current = setTimeout(() => {
-                        void connect();
-                    }, RECONNECT_DELAY_MS);
-                }
+                handleClosed();
                 return;
             }
 
-            const ws = new WebSocket(
-                `${import.meta.env.VITE_WS_URL}/${projectId}`,
-                [`bearer.${token}`]
-            );
-            ws.binaryType = "arraybuffer";
-            wsRef.current = ws;
-
-            ws.onopen = () => {
-                setConnected(true);
-                console.log("WebSocket connected");
-                
-                // Send our state vector to the server so it knows what we have
-                // Server will send us only the updates we're missing
-                const stateVector = Y.encodeStateVector(doc);
-                const syncStep1Message = new Uint8Array([MESSAGE_SYNC_STEP_1, ...stateVector]);
-                ws.send(syncStep1Message);
-                
-                // Set a timeout to detect if initial sync never completes
-                // This can happen if the server fails to respond or the message is lost
-                if (syncTimeoutRef.current) clearTimeout(syncTimeoutRef.current);
-                syncTimeoutRef.current = setTimeout(() => {
-                    if (!syncedRef.current && ws.readyState === WebSocket.OPEN) {
-                        console.warn("Initial sync timeout - retrying sync request");
-                        const retryStateVector = Y.encodeStateVector(doc);
-                        const retrySyncMessage = new Uint8Array([MESSAGE_SYNC_STEP_1, ...retryStateVector]);
-                        ws.send(retrySyncMessage);
-                    }
-                }, SYNC_TIMEOUT_MS);
+            // Messages can still come in after we closed it
+            const whenCurrent = <T>(handle: (message: T) => void) => (message: T) => {
+                if (connection !== current) return;
+                unansweredChecks = 0;
+                handle(message);
             };
+            const current = createProjectConnection(projectId, token, {
+                onIdentity: whenCurrent(presence.setIdentity),
+                onUpdate: whenCurrent(update => Y.applyUpdate(doc, update, REMOTE_ORIGIN)),
+                onAwareness: whenCurrent(update => applyAwarenessUpdate(awareness, update, REMOTE_ORIGIN)),
+                onClose: () => {
+                    if (connection === current) handleClosed();
+                },
+            });
+            connection = current;
 
-            ws.onerror = (error) => {
-                console.error("WebSocket error:", error);
+            try {
+                await current.start();
+            } catch (error) {
+                console.error("Failed to connect:", error);
+                if (connection === current) handleClosed();
+                return;
             }
+            if (connection !== current) return;
 
-            ws.onclose = () => {
-                setConnected(false);
-                syncedRef.current = false;
-                wsRef.current = null;
-                
-                // Clear sync timeout
-                if (syncTimeoutRef.current) {
-                    clearTimeout(syncTimeoutRef.current);
-                    syncTimeoutRef.current = null;
-                }
-                
-                // Clear undo stack on disconnect to avoid confusion when server state diverges
-                if (undoManagerRef.current) {
-                    undoManagerRef.current.clear();
-                }
-                
-                if (!destroyedRef.current && RECONNECT_DELAY_MS > 0) {
-                    console.log(`WebSocket closed. Reconnecting in ${RECONNECT_DELAY_MS / 1000}s...`);
-                    reconnectTimerRef.current = setTimeout(() => {
-                        void connect();
-                    }, RECONNECT_DELAY_MS);
-                } else {
-                    console.log("WebSocket closed.");
-                }
-            };
+            open = true;
+            setConnected(true);
+            console.log("Connected");
+            void requestSync(current);
 
-            ws.onmessage = (event) => {
-                if (!(event.data instanceof ArrayBuffer)) return;
-                const message = new Uint8Array(event.data);
-                const messageType = message[0];
-                const content = message.slice(1);
+            // Set a timeout to detect if initial sync never completes
+            // This can happen if the server fails to respond or the message is lost
+            syncTimeout = setTimeout(() => {
+                console.warn("Initial sync timeout - retrying sync request");
+                void requestSync(current);
+            }, SYNC_TIMEOUT_MS);
 
-                if (messageType === MESSAGE_SYNC) {
-                    // Regular sync update from another client
-                    Y.applyUpdate(doc, content);
-                } else if (messageType === MESSAGE_SYNC_STEP_1) {
-                    // Server is requesting our updates based on their state vector
-                    const serverStateVector = content;
-                    const updateForServer = Y.encodeStateAsUpdate(doc, serverStateVector);
-                    if (updateForServer.length > 0) {
-                        console.log("Sending updates server is missing");
-                        const syncMessage = new Uint8Array([MESSAGE_SYNC, ...updateForServer]);
-                        ws.send(syncMessage);
-                    }
-                } else if (messageType === MESSAGE_SYNC_STEP_2) {
-                    // Server's response to our state vector - contains updates we're missing
-                    Y.applyUpdate(doc, content);
-                    
-                    // Clear sync timeout - we successfully received initial state
-                    if (syncTimeoutRef.current) {
-                        clearTimeout(syncTimeoutRef.current);
-                        syncTimeoutRef.current = null;
-                    }
-                    
-                    // Mark as synced - we can now send future updates
-                    syncedRef.current = true;
-                    console.log("Sync completed");
-                } else if (messageType === MESSAGE_AWARENESS) {
-                    // TODO: Do some shit with awareness
-                    console.log("Awareness update received");
+            unansweredChecks = 0;
+            checkInterval = setInterval(() => {
+                if (unansweredChecks >= MAX_UNANSWERED_CHECKS) {
+                    console.warn("Server does not respond anymore, closing connection");
+                    current.close();
+                    handleClosed(); // The close event only comes after the server responded to it
+                    return;
                 }
-            };
+                unansweredChecks++;
+                void requestSync(current);
+            }, CHECK_INTERVAL_MS);
         };
 
         void connect();
 
+        // When you go to another site, browsers can keep this page frozen for the back button, with the connection open.
+        // The others would still see you. Coming back starts over, because the project can be different by then
+        const handlePageHide = () => connection?.close();
+        const handlePageShow = (event: PageTransitionEvent) => {
+            if (event.persisted) window.location.reload();
+        };
+        window.addEventListener('pagehide', handlePageHide);
+        window.addEventListener('pageshow', handlePageShow);
+
         return () => {
-            destroyedRef.current = true;
-            if (reconnectTimerRef.current !== null) {
-                clearTimeout(reconnectTimerRef.current);
-                reconnectTimerRef.current = null;
-            }
-            if (syncTimeoutRef.current !== null) {
-                clearTimeout(syncTimeoutRef.current);
-                syncTimeoutRef.current = null;
-            }
+            destroyed = true;
+            clearTimeout(reconnectTimer);
             window.removeEventListener('keydown', handleKeyDown);
-            if (undoManagerRef.current) {
-                undoManagerRef.current.clear();
-                undoManagerRef.current = null;
-            }
+            window.removeEventListener('pagehide', handlePageHide);
+            window.removeEventListener('pageshow', handlePageShow);
+            undoManager.destroy();
             nodeMap.unobserve(updateNodes);
             edgeMap.unobserve(updateEdges);
             doc.off("update", sendUpdate);
             doc.destroy();
-            wsRef.current?.close();
+            connection?.close();
+            handleClosed();
             ydocRef.current = null;
-            wsRef.current = null;
         };
         // This effect intentionally avoids depending on rapidly-changing editor refs/state.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [projectId, getAccessToken]); // DO NOT ADD reactFlow, setNodes, setEdges
+    }, [projectId, getAccessToken, presence]); // DO NOT ADD setNodes, setEdges
 
-    return { wsRef, connected };
+    return { connected };
 }

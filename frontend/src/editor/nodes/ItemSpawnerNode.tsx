@@ -1,8 +1,11 @@
-﻿import { memo, useState } from "react";
+﻿import { memo } from "react";
 import { type NodeProps, Position } from "@xyflow/react";
 import { Card } from "react-bootstrap";
 import { getItem } from "ficlib";
+import { sameIdAndData } from "../utils/nodeProps.ts";
+import { SelectedByOthers } from "../components/SelectedByOthers.tsx";
 import { ItemHandle } from "../handles/ItemHandle";
+import { NumberInput } from "../components/NumberInput";
 import { useYjsMutation } from "../hooks/useYjsMutation";
 import { roundTo3Decimals, isItemSolid } from "../../utils/throughputUtil.ts";
 import { type ItemSpawnerNodeType } from "../types";
@@ -22,24 +25,13 @@ export const ItemSpawnerNode = memo(function ItemSpawnerNode({
     const handleId = `${id}-output-handle-0`;
     const displayAmount = roundTo3Decimals(outputAmount / (solid ? 1 : 1000));
 
-    const [inputValue, setInputValue] = useState<string>(String(displayAmount));
-    const [isFocused, setIsFocused] = useState(false);
-
-    const visibleValue = isFocused ? inputValue : String(displayAmount);
-
-    const onChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const raw = e.target.value;
-        setInputValue(raw);
-
-        const val = parseFloat(raw);
-        if (!isNaN(val) && val >= 0)
-            updateNodeAndSingleEdgeData(id, { outputAmount: solid ? val : val * 1000 });
-        else if (raw === "")
-            updateNodeAndSingleEdgeData(id, { outputAmount: 0 });
+    const onCommit = (value: number) => {
+        updateNodeAndSingleEdgeData(id, { outputAmount: solid ? value : value * 1000 });
     };
 
     return (
         <div className="react-flow__node-default p-0">
+            <SelectedByOthers nodeId={id}/>
             <Card>
                 <Card.Body className="p-3 pb-2">
                     <div className="container">
@@ -49,15 +41,10 @@ export const ItemSpawnerNode = memo(function ItemSpawnerNode({
                                     {item.displayName}
                                 </h5>
 
-                                <input
-                                    type={"number"}
-                                    inputMode={"decimal"}
+                                <NumberInput
                                     className={"form-control fs-8 num-input nodrag"}
-                                    placeholder={"0"}
-                                    value={visibleValue}
-                                    onChange={onChange}
-                                    onFocus={() => { setInputValue(displayAmount === 0 ? "" : String(displayAmount)); setIsFocused(true); }}
-                                    onBlur={() => setIsFocused(false)}
+                                    value={displayAmount}
+                                    onCommit={onCommit}
                                     onClickCapture={e => e.stopPropagation()}
                                     onDoubleClickCapture={e => e.stopPropagation()}
                                 />
@@ -81,4 +68,4 @@ export const ItemSpawnerNode = memo(function ItemSpawnerNode({
             <ItemHandle item={item} id={handleId} type="source" position={Position.Bottom} style={{ left: "50%" }} />
         </div>
     );
-});
+}, sameIdAndData);

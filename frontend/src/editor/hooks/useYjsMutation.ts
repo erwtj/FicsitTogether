@@ -1,6 +1,6 @@
 ﻿import { useCallback } from "react";
-import { type Node, type Edge, useReactFlow } from "@xyflow/react";
-import { useYjsDoc } from "../context/YjsContext";
+import { type Node, type Edge, useStoreApi } from "@xyflow/react";
+import { useYjsContext } from "../context/YjsContext";
 import { stripComputedFields } from "../utils/idUtils";
 import type {ItemEdgeData} from "../types.ts";
 import { buildBackPropagationPatch } from "../utils/backPropagation";
@@ -12,8 +12,8 @@ const LOCAL_ORIGIN = "local";
  * Safe to call from any node or edge component wrapped by YjsContext.
  */
 export function useYjsMutation() {
-    const ydocRef = useYjsDoc();
-    const reactflow = useReactFlow();
+    const { ydocRef, setNodes, setEdges } = useYjsContext();
+    const store = useStoreApi(); // Every edge uses this hook, and useReactFlow subscribes to the store
 
     const applyGraphDataPatches = useCallback(
         (
@@ -32,7 +32,7 @@ export function useYjsMutation() {
 
             doc.transact(() => {
                 if (nodePatchEntries.length > 0) {
-                    reactflow.setNodes((nds) =>
+                    setNodes((nds) =>
                         nds.map((node) => {
                             const patch = nodePatches[node.id];
                             if (!patch) return node;
@@ -48,7 +48,7 @@ export function useYjsMutation() {
                 }
 
                 if (edgePatchEntries.length > 0) {
-                    reactflow.setEdges((eds) =>
+                    setEdges((eds) =>
                         eds.map((edge) => {
                             const patch = edgePatches[edge.id];
                             if (!patch) return edge;
@@ -66,7 +66,7 @@ export function useYjsMutation() {
 
             return true;
         },
-        [reactflow, ydocRef],
+        [ydocRef, setNodes, setEdges],
     );
 
     /**
@@ -80,7 +80,7 @@ export function useYjsMutation() {
             const nodeMap = doc.getMap<Node>("nodes");
             const node = nodeMap.get(nodeId);
             if (node) {
-                reactflow.setNodes((nds) =>
+                setNodes((nds) =>
                     nds.map((n) =>
                         n.id === nodeId ? { ...n, data: { ...n.data, ...patch } } : n,
                     ),
@@ -91,7 +91,7 @@ export function useYjsMutation() {
                 }, LOCAL_ORIGIN);
             }
         },
-        [reactflow, ydocRef],
+        [ydocRef, setNodes],
     );
 
     /**
@@ -104,7 +104,7 @@ export function useYjsMutation() {
             const edgeMap = doc.getMap<Edge>("edges");
             const edge = edgeMap.get(edgeId);
             if (edge) {
-                reactflow.setEdges((eds) =>
+                setEdges((eds) =>
                     eds.map((e) =>
                         e.id === edgeId ? { ...e, data: { ...e.data, ...patch } } : e,
                     ),
@@ -114,7 +114,7 @@ export function useYjsMutation() {
                 }, LOCAL_ORIGIN);
             }
         },
-        [reactflow, ydocRef],
+        [ydocRef, setEdges],
     );
 
     const updateNodeAndSingleEdgeData = useCallback(
@@ -134,9 +134,9 @@ export function useYjsMutation() {
 
             doc.transact(() => {
                 nodeMap.set(nodeId, stripComputedFields({ ...node, data: { ...node.data, ...patch } }));
-                reactflow.setNodes((nds) =>
+                setNodes((nds) =>
                     nds.map((n) =>
-                        n.id === nodeId ? stripComputedFields({ ...n, data: { ...n.data, ...patch } }) : n,
+                        n.id === nodeId ? { ...n, data: { ...n.data, ...patch } } : n,
                     ),
                 );
 
@@ -148,7 +148,7 @@ export function useYjsMutation() {
                         throughput: patch.outputAmount as number | undefined,
                     }
 
-                    reactflow.setEdges((eds) =>
+                    setEdges((eds) =>
                         eds.map((e) =>
                             e.id === edgeId ? { ...e, data: { ...e.data, ...edgePatch } } : e,
                         ),
@@ -158,14 +158,15 @@ export function useYjsMutation() {
                 }
             }, LOCAL_ORIGIN);
         },
-        [reactflow, ydocRef],
+        [ydocRef, setNodes, setEdges],
     )
 
     const updateEdgeDataWithBackPropagation = useCallback(
         (edgeId: string, throughput: number) => {
+            const { nodes, edges } = store.getState();
             const patchSet = buildBackPropagationPatch(
-                reactflow.getNodes(),
-                reactflow.getEdges() as Edge<ItemEdgeData>[],
+                nodes,
+                edges as Edge<ItemEdgeData>[],
                 edgeId,
                 throughput,
             );
@@ -181,7 +182,7 @@ export function useYjsMutation() {
             );
             return true;
         },
-        [applyGraphDataPatches, reactflow, updateEdgeData],
+        [applyGraphDataPatches, store, updateEdgeData],
     );
 
     return { updateNodeData, updateEdgeData, updateNodeAndSingleEdgeData, updateEdgeDataWithBackPropagation };

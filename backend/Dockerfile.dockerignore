@@ -1,0 +1,14 @@
+# Docker uses this file for backend/Dockerfile, of which the context is the root of the repository.
+# Only what is needed, so secrets and local build output can't end up in the image
+*
+!ficlib
+!backend/global.json
+!backend/Directory.*.props
+!backend/src
+**/node_modules
+**/dist
+**/bin
+**/obj
+**/.env*
+**/*.pem
+**/*.key

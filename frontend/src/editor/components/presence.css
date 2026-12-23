@@ -1,0 +1,46 @@
+/* Starts outside of the outline of your own selection, so both stay visible */
+.node-selected-by-other {
+    --offset: calc(4px + var(--ring) * 3px);
+    position: absolute;
+    inset: calc(-1 * var(--offset));
+    border: 2px solid;
+    border-radius: calc(0.375rem + var(--offset));
+    pointer-events: none;
+}
+
+.connected-users {
+    --side: 0px;
+    margin-right: calc(15px + var(--side));
+    max-width: min(50%, calc(100% - 30px - var(--side)));
+    pointer-events: none; /* The space between the names belongs to the canvas */
+}
+
+/* The minimap is 200px wide */
+.connected-users.beside-minimap {
+    --side: 215px;
+}
+
+.connected-users ul {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.connected-users li {
+    max-width: min(100%, 200px);
+    padding: 2px 10px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.8rem;
+    color: white;
+    background: #282b2f;
+    border: 2px solid #6c757d;
+    border-radius: 50rem;
+    pointer-events: auto;
+    user-select: none;
+}

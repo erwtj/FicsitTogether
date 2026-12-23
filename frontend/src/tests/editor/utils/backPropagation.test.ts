@@ -1,5 +1,7 @@
 import { describe, it, assert } from "vitest";
+import { getRecipe } from "ficlib";
 import { buildBackPropagationPatch } from "../../../editor/utils/backPropagation";
+import { computeNodeFactor, isSloopDataInvalid } from "../../../editor/utils/factoryCalc";
 import type {
     EndNodeData,
     EndNodeType,
@@ -8,6 +10,7 @@ import type {
     ItemSpawnerNodeType,
     RecipeNodeData,
     RecipeNodeType,
+    SloopData,
 } from "../../../editor/types";
 
 type GraphNodes = Parameters<typeof buildBackPropagationPatch>[0];
@@ -19,7 +22,7 @@ type HandleArgs = {
     index?: number;
 };
 
-type RecipeNodeArgs = Pick<RecipeNodeType, "id"> & Pick<RecipeNodeData, "recipeClassName">;
+type RecipeNodeArgs = Pick<RecipeNodeType, "id"> & Pick<RecipeNodeData, "recipeClassName" | "sloopData">;
 type EndNodeArgs = Pick<EndNodeType, "id"> & Pick<EndNodeData, "itemClassName">;
 type ItemSpawnerNodeArgs = Pick<ItemSpawnerNodeType, "id"> & Pick<ItemSpawnerNodeData, "itemClassName" | "outputAmount">;
 
@@ -47,13 +50,14 @@ function inputHandle({ nodeId, index = 0 }: HandleArgs) {
     return `${nodeId}-input-handle-${index}`;
 }
 
-function recipeNode({ id, recipeClassName }: RecipeNodeArgs): RecipeNodeType {
+function recipeNode({ id, recipeClassName, sloopData }: RecipeNodeArgs): RecipeNodeType {
     return {
         id,
         type: "recipe-node",
         position: { x: 0, y: 0 },
         data: {
             recipeClassName,
+            ...(sloopData && { sloopData }),
         },
     } satisfies RecipeNodeType;
 }
@@ -211,5 +215,115 @@ describe("buildBackPropagationPatch", () => {
         assert.strictEqual(patch.edgePatches["fresh-water-to-alumina"].throughput, 480000);
         assert.strictEqual(patch.nodePatches["water-spawner"].outputAmount, 480000);
         assert.strictEqual(patch.edgePatches["alumina-to-silica-end"].throughput, 200);
+    });
+
+    // Setup: 40 layers in which a smelter delivers to two smelters that both deliver to the next one.
+    // Expectation: every node is handled once. Following all 2^40 paths separately would never finish.
+    it("handles flows that split and merge many times", () => {
+        // Handle ids are parsed by splitting on dashes, so ids need exactly one
+        const nodes: GraphNodes = [recipeNode({ id: "node-n0", recipeClassName: "Recipe_IngotIron_C" })];
+        const edges: GraphEdges = [];
+        const connect = (from: string, to: string, throughput: number) => {
+            const source = `node-${from}`, target = `node-${to}`;
+            edges.push(edge({
+                id: `${from}>${to}`, source, target, throughput,
+                sourceHandle: outputHandle({ nodeId: source }), targetHandle: inputHandle({ nodeId: target }),
+            }));
+        };
+
+        connect("n0", "end", 60);
+        for (let i = 0; i < 40; i++) {
+            for (const id of [`a${i}`, `b${i}`, `n${i + 1}`]) nodes.push(recipeNode({ id: `node-${id}`, recipeClassName: "Recipe_IngotIron_C" }));
+            connect(`a${i}`, `n${i}`, 40);
+            connect(`b${i}`, `n${i}`, 20);
+            connect(`n${i + 1}`, `a${i}`, 40);
+            connect(`n${i + 1}`, `b${i}`, 20);
+        }
+        nodes.push(itemSpawnerNode({ id: "node-ore", itemClassName: "Desc_OreIron_C", outputAmount: 60 }));
+        connect("ore", "n40", 60);
+
+        const patch = getPatch({ nodes, edges, edgeId: "n0>end", desiredThroughput: 120 });
+
+        assert.closeTo(patch.edgePatches["a39>n39"].throughput!, 80, 1e-6);
+        assert.closeTo(patch.edgePatches["b39>n39"].throughput!, 40, 1e-6);
+        assert.closeTo(patch.nodePatches["node-ore"].outputAmount as number, 120, 1e-6);
+    });
+
+    // Setup: ore -> smelter with Somersloops -> constructor -> end. One smelter turns 30 ore into 30 ingots,
+    // a Somersloop doubles what a building makes of the same input. The constructor makes 20 plates of 30 ingots.
+    describe("with Somersloops halfway the chain", () => {
+        const slooped = (overclockPercentage: number, sloopAmount = 1): SloopData => ({ sloopAmount, overclockPercentage });
+
+        function editPlates(sloopData: SloopData[], ore: number, ingots: number, plates: number) {
+            const nodes: GraphNodes = [
+                itemSpawnerNode({ id: "node-ore", itemClassName: "Desc_OreIron_C", outputAmount: ore }),
+                recipeNode({ id: "node-smelter", recipeClassName: "Recipe_IngotIron_C", sloopData }),
+                recipeNode({ id: "node-constructor", recipeClassName: "Recipe_IronPlate_C" }),
+                endNode({ id: "node-end", itemClassName: "Desc_IronPlate_C" }),
+            ];
+            const connect = (id: string, source: string, target: string, throughput: number) => edge({
+                id, source, target, throughput,
+                sourceHandle: outputHandle({ nodeId: source }), targetHandle: inputHandle({ nodeId: target }),
+            });
+            const edges: GraphEdges = [
+                connect("ore", "node-ore", "node-smelter", ore),
+                connect("ingots", "node-smelter", "node-constructor", ingots),
+                connect("plates", "node-constructor", "node-end", (ingots * 2) / 3),
+            ];
+
+            const patch = getPatch({ nodes, edges, edgeId: "plates", desiredThroughput: plates });
+            const after = (id: string) => patch.edgePatches[id].throughput!;
+            const nextSloops = (patch.nodePatches["node-smelter"]?.sloopData as SloopData[] | undefined) ?? sloopData;
+
+            // Whatever was changed, the smelter has to make exactly what the constructor needs, and keep its setup
+            const recipe = getRecipe("Recipe_IngotIron_C")!;
+            const incoming = [connect("ore", "node-ore", "node-smelter", after("ore"))];
+            const made = computeNodeFactor(recipe, nextSloops, incoming, []).outputFactor * 30;
+            assert.closeTo(made, after("ingots"), 1e-6);
+            assert.closeTo(after("ingots"), plates * 1.5, 1e-6);
+            assert.isFalse(isSloopDataInvalid(recipe, nextSloops, computeNodeFactor(recipe, nextSloops, incoming, [], true)));
+            assert.closeTo(patch.nodePatches["node-ore"].outputAmount as number, after("ore"), 1e-6);
+
+            return { ore: after("ore"), sloopData: patch.nodePatches["node-smelter"]?.sloopData as SloopData[] | undefined };
+        }
+
+        it("keeps the bonus the same when the rest of the node grows or shrinks", () => {
+            // Two buildings of which one is slooped: 60 ore gives 90 ingots
+            assert.closeTo(editPlates([slooped(100)], 60, 90, 120).ore, 150, 1e-6);
+            const less = editPlates([slooped(100)], 60, 90, 50);
+            assert.closeTo(less.ore, 45, 1e-6);
+            assert.isUndefined(less.sloopData);
+        });
+
+        it("changes nothing when the throughput stays the same", () => {
+            const same = editPlates([slooped(100)], 30, 60, 40);
+            assert.closeTo(same.ore, 30, 1e-6);
+            assert.isUndefined(same.sloopData);
+        });
+
+        it("clocks the buildings down when less is needed than they make", () => {
+            const { ore, sloopData } = editPlates([slooped(250), slooped(150)], 120, 240, 80);
+            assert.closeTo(ore, 60, 1e-6);
+            assert.deepEqual(sloopData, [slooped(125), slooped(75)]);
+        });
+
+        it("handles buildings without a Somersloop in the setup", () => {
+            assert.closeTo(editPlates([slooped(100, 0), slooped(100)], 60, 90, 80).ore, 90, 1e-6);
+        });
+
+        it("keeps the setup when the throughput goes to zero", () => {
+            const { ore, sloopData } = editPlates([slooped(100)], 60, 90, 0);
+            assert.strictEqual(ore, 0);
+            assert.isUndefined(sloopData);
+        });
+    });
+
+    it("returns null when a node on the way has an unknown recipe", () => {
+        const nodes: GraphNodes = [recipeNode({ id: "mystery", recipeClassName: "Recipe_DoesNotExist_C" })];
+        const edges: GraphEdges = [edge({
+            id: "e", source: "mystery", target: "end", throughput: 1,
+            sourceHandle: outputHandle({ nodeId: "mystery" }), targetHandle: inputHandle({ nodeId: "end" }),
+        })];
+        assert.strictEqual(buildBackPropagationPatch(nodes, edges, "e", 5), null);
     });
 });

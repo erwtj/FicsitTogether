@@ -45,13 +45,14 @@ export function HelpModal({ show, openPage, onModalClose }: HelpModalProps) {
     };
 
     return (
-        <Modal show={show} onHide={onModalClose} scrollable size={'xl'} className="HelpModal" >
+        <Modal show={show} onHide={onModalClose} scrollable size={'xl'} className="HelpModal nokey" >
             <Modal.Header closeButton>
                 <Modal.Title>Help Page</Modal.Title>
             </Modal.Header>
             <Modal.Body>
                 <Tab.Container
                     defaultActiveKey={defaultKey}
+                    mountOnEnter
                     onSelect={(key) => key && setActiveKey(key)}
                 >
                     <Row className="h-100 g-2 g-lg-0">
@@ -63,7 +64,7 @@ export function HelpModal({ show, openPage, onModalClose }: HelpModalProps) {
 
                                     if (pages.length === 1)
                                         return (
-                                            <Nav.Link key={pages[0].id} className={`text-white help-side-bar-top-level ${activeKey === pages[0].id ? "selected" : ""}`}>
+                                            <Nav.Link key={pages[0].id} eventKey={pages[0].id} className={`text-white help-side-bar-top-level ${activeKey === pages[0].id ? "selected" : ""}`}>
                                                 <span className="h5 text-white mb-0">{pages[0].title}</span>
                                             </Nav.Link>  
                                         );

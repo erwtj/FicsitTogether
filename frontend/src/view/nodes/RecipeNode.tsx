@@ -2,6 +2,7 @@ import { memo, useMemo } from "react";
 import { type NodeProps, Position } from "@xyflow/react";
 import { Card } from "react-bootstrap";
 import { getRecipe, getBuilding, getItem } from "ficlib";
+import { sameIdAndData } from "../../editor/utils/nodeProps.ts";
 import { ItemHandle } from "../../editor/handles/ItemHandle";
 import {roundTo3Decimals, isItemSolid} from "../../utils/throughputUtil.ts";
 import { type RecipeNodeType, type NodeFactor } from "../../editor/types";
@@ -113,4 +114,4 @@ export const RecipeNode = memo(function RecipeNode({
             ))}
         </div>
     );
-});
+}, sameIdAndData);

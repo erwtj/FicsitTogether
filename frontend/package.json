@@ -12,6 +12,9 @@
   },
   "dependencies": {
     "@auth0/auth0-react": "^2.13.0",
+    "@microsoft/signalr": "^10.0.11",
+    "@microsoft/signalr-protocol-msgpack": "^10.0.11",
+    "@plausible-analytics/tracker": "^0.4.4",
     "@tanstack/react-router": "^1.159.5",
     "@tanstack/react-router-devtools": "^1.159.5",
     "@tanstack/router-devtools": "^1.159.5",
@@ -24,7 +27,8 @@
     "react-bootstrap-icons": "^1.11.6",
     "react-circular-progressbar": "^2.2.0",
     "react-dom": "^19.2.0",
-    "react-router-dom": "^7.17.0",
+    "react-router-dom": "^7.13.0",
+    "y-protocols": "^1.0.7",
     "yjs": "^13.6.29",
     "zod": "^3.25.76"
   },

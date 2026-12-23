@@ -16,7 +16,7 @@ A collaborative factory planner web application for Satisfactory. FicsitTogether
 
 ## Project Structure
 
-This is a monorepo containing four main packages:
+This is a monorepo containing four main parts:
 
 ### `frontend/`
 The React-based web application that provides the user interface. Built with:
@@ -28,15 +28,18 @@ The React-based web application that provides the user interface. Built with:
 - Bootstrap for styling
 
 ### `backend/`
-The Node.js Express server that handles API requests and WebSocket connections. Features:
+The .NET 10 server that handles API requests and WebSocket connections. Features:
 - RESTful API for projects, directories, and sharing
-- WebSocket server for real-time collaboration using Yjs
-- PostgreSQL database for data persistence
+- SignalR hub for real-time collaboration using Yjs
+- PostgreSQL database for data persistence, with Entity Framework
 - Auth0 JWT authentication
-- Express rate limiting for security
+- Rate limiting of the public endpoints
+- Structured logs, optionally in Seq
+
+It has three layers, which each use the next one: `FicsitTogether.Api` (endpoints, authentication and SignalR), `FicsitTogether.Core` (the logic, with MediatR and FluentValidation) and `FicsitTogether.Database` (entities and repositories, with Entity Framework). `FicsitTogether.DtoLib` has the same types and limits as `dtolib`, in C#.
 
 ### `dtolib/`
-Shared TypeScript Data Transfer Object (DTO) library used by both frontend and backend. Contains type definitions and validation schemas for API communication.
+TypeScript Data Transfer Object (DTO) library with the types and limits of the API.
 
 ### `ficlib/`
 Satisfactory game data library containing:
@@ -45,14 +48,15 @@ Satisfactory game data library containing:
 - Item and resource data
 - Game mechanics constants
 
-This library provides the foundational data for factory planning calculations.
+This library provides the foundational data for factory planning calculations. The backend uses its JSON files to check charts.
 
 ## Prerequisites
 
 - Node.js (v18 or higher recommended)
 - npm (comes with Node.js)
+- .NET 10 SDK (for backend)
 - PostgreSQL database (for backend)
-- Docker (optional, for containerized deployment)
+- Docker (optional, for containerized deployment and the integration tests)
 
 ## Setup
 
@@ -71,28 +75,40 @@ This project uses npm workspaces. Install all dependencies from the root:
 npm install
 ```
 
-This will install dependencies for all packages (frontend, backend, dtolib, and ficlib).
+This will install dependencies for all packages (frontend, dtolib, and ficlib). The packages of the backend are installed when you build it.
 
-### 3. Environment Variables
+### 3. Settings
 
-#### Backend Environment Variables
+#### Backend
 
-Create or update `backend/.env` with the following:
+The settings are in `backend/src/FicsitTogether.Api/appsettings.json`, and those for development in `appsettings.Development.json`. They work with the database and Seq of `backend/docker-compose.yml`. Only Auth0 is missing, which goes in the [user secrets](https://learn.microsoft.com/aspnet/core/security/app-secrets), outside of the repository:
 
-```env
-API_PORT=2053
-CORS_ORIGIN=http://localhost:5173
-HTTPS=false
+```bash
+cd backend/src/FicsitTogether.Api
+dotnet user-secrets set "Auth0:Domain" "your-auth0-domain"
+dotnet user-secrets set "Auth0:Audience" "your-auth0-audience"
 
-AUTH0_AUDIENCE=your-auth0-audience
-AUTH0_DOMAIN=your-auth0-domain
-AUTH0_CLIENT_ID=your-auth0-client-id
-
-NODE_ENV=development
-DATABASE_URL=postgresql://username:password@localhost:5432/ficsitdb
+# Only needed to delete accounts
+dotnet user-secrets set "Auth0:ManagementClientId" "your-management-client-id"
+dotnet user-secrets set "Auth0:ManagementClientSecret" "your-management-client-secret"
 ```
 
-#### Frontend Environment Variables
+Any other setting can be changed in the same way, for example `ConnectionStrings:Database` for another database.
+
+User secrets only work during development. In production, use environment variables with two underscores instead of a colon, like `Auth0__Domain`. These are the settings:
+
+| Setting | What it is |
+| --- | --- |
+| `ConnectionStrings:Database` | Required. Like `Host=localhost;Database=ficsitdb;Username=admin;Password=password` |
+| `Auth0:Domain`, `Auth0:Audience` | Required |
+| `Auth0:ManagementClientId`, `Auth0:ManagementClientSecret` | To delete accounts |
+| `Cors:Origin` | Required. The address of the frontend |
+| `Kestrel:Endpoints:Http:Url` | Address and port, `http://*:3000` by default. The section `Kestrel` can also [set up HTTPS](https://learn.microsoft.com/aspnet/core/fundamentals/servers/kestrel/endpoints) |
+| `TrustedProxies` | Which proxies may say who a request comes from: a number of proxies, addresses, or `true` for all. None by default |
+| `PublicRateLimit:MaxRequests`, `PublicRateLimit:Window` | For requests without a login, 100 per minute by default |
+| `Seq:ServerUrl`, `Seq:ApiKey` | Sends the logs to [Seq](https://datalust.co/seq). Without them, the logs only go to the console |
+
+#### Frontend
 
 Create or update `frontend/.env.development` with the following:
 
@@ -138,7 +154,7 @@ This should be configured as a Post-Login Action in your Auth0 dashboard. Make s
 
 ### Build Shared Libraries
 
-Before running the frontend or backend, build the shared libraries:
+Before running the frontend, build the shared libraries:
 
 ```bash
 npm run build:lib
@@ -151,17 +167,20 @@ This builds both `ficlib` and `dtolib`.
 From the root directory:
 
 ```bash
-npm start --workspace backend
+dotnet run --project backend/src/FicsitTogether.Api
 ```
 
-Or from the backend directory:
-
-```bash
-cd backend
-npm start
-```
+Use `dotnet watch` instead of `dotnet run` to restart after every change.
 
 The backend API will be available at `http://localhost:2053`.
+
+#### Logs
+
+`backend/docker-compose.yml` contains a Seq server for development. By starting it you accept [its license](https://datalust.co/eula). The logs are at `http://localhost:5341`:
+
+```bash
+docker compose -f backend/docker-compose.yml up -d seq
+```
 
 ### Run the Frontend
 
@@ -190,7 +209,11 @@ From the root directory:
 npm run build
 ```
 
-This builds all workspaces (ficlib, dtolib, frontend, and backend).
+This builds all workspaces (ficlib, dtolib, and frontend). To build the backend:
+
+```bash
+dotnet build backend
+```
 
 ### Docker Deployment
 
@@ -230,7 +253,9 @@ docker build -f frontend/Dockerfile \
 
 ### Backend Scripts
 
-- `npm start` - Start the server with tsx
+- `dotnet run --project backend/src/FicsitTogether.Api` - Start the server
+- `dotnet test backend/tests/FicsitTogether.UnitTests` - Run the unit tests
+- `dotnet test backend/tests/FicsitTogether.IntegrationTests` - Run the integration tests, which need Docker
 
 ### Library Scripts (dtolib & ficlib)
 
@@ -240,21 +265,22 @@ docker build -f frontend/Dockerfile \
 
 The project uses GitHub Actions for automated deployment. On push to the `main` branch:
 
-1. Builds Docker images for both frontend and backend
-2. Pushes images to Docker Hub
-3. Uses GitHub Actions cache for faster builds
+1. Runs the tests of the backend and the frontend, and stops when one fails
+2. Builds Docker images for both frontend and backend
+3. Pushes images to Docker Hub
+4. Uses GitHub Actions cache for faster builds
 
 See `.github/workflows/deploy.yml` for the full workflow configuration.
 
 ## Tech Stack
 
 - **Frontend**: React, Vite, TanStack Router, React Flow, Bootstrap
-- **Backend**: Node.js, Express, PostgreSQL, WebSocket (ws)
-- **Real-time Collaboration**: Yjs, y-protocols
+- **Backend**: .NET 10, ASP.NET Core, SignalR, Entity Framework, MediatR, PostgreSQL
+- **Real-time Collaboration**: Yjs, y-protocols, YDotNet
 - **Authentication**: Auth0
 - **Database**: PostgreSQL
-- **Validation**: Zod
-- **Language**: TypeScript
+- **Validation**: Zod, FluentValidation
+- **Languages**: TypeScript, C#
 
 ## License
 

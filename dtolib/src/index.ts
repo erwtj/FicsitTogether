@@ -130,6 +130,17 @@ export type MinimalUserInfoDTO = {
     username: string;
 }
 
+// Who a connection to a project belongs to. A user with two tabs open has two of these, each with its own color
+export type AwarenessIdentityDTO = {
+    user: MinimalUserInfoDTO;
+    color: string;
+}
+
+// What everyone in a project knows about each other
+export type AwarenessStateDTO = AwarenessIdentityDTO & {
+    selectedNodes: string[];
+}
+
 // Contains all user info except Auth0 id
 export type FullUserInfoDTO = {
     id: string;
