@@ -77,27 +77,38 @@ npm install
 
 This will install dependencies for all packages (frontend, dtolib, and ficlib). The packages of the backend are installed when you build it.
 
-### 3. Environment Variables
+### 3. Settings
 
-#### Backend Environment Variables
+#### Backend
 
-Create or update `backend/.env` with the following:
+The settings are in `backend/src/FicsitTogether.Api/appsettings.json`, and those for development in `appsettings.Development.json`. They work with the database and Seq of `backend/docker-compose.yml`. Only Auth0 is missing, which goes in the [user secrets](https://learn.microsoft.com/aspnet/core/security/app-secrets), outside of the repository:
 
-```env
-API_PORT=2053
-CORS_ORIGIN=http://localhost:5173
-HTTPS=false
+```bash
+cd backend/src/FicsitTogether.Api
+dotnet user-secrets set "Auth0:Domain" "your-auth0-domain"
+dotnet user-secrets set "Auth0:Audience" "your-auth0-audience"
 
-AUTH0_AUDIENCE=your-auth0-audience
-AUTH0_DOMAIN=your-auth0-domain
-AUTH0_CLIENT_ID=your-auth0-client-id
-
-DATABASE_URL=postgresql://username:password@localhost:5432/ficsitdb
+# Only needed to delete accounts
+dotnet user-secrets set "Auth0:ManagementClientId" "your-management-client-id"
+dotnet user-secrets set "Auth0:ManagementClientSecret" "your-management-client-secret"
 ```
 
-To send the logs to [Seq](https://datalust.co/seq), set `SEQ_URL` and, if your server needs one, `SEQ_API_KEY`. During development `SEQ_URL` is `http://localhost:5341` by default. Without `SEQ_URL` the logs only go to the console.
+Any other setting can be changed in the same way, for example `ConnectionStrings:Database` for another database.
 
-#### Frontend Environment Variables
+User secrets only work during development. In production, use environment variables with two underscores instead of a colon, like `Auth0__Domain`. These are the settings:
+
+| Setting | What it is |
+| --- | --- |
+| `ConnectionStrings:Database` | Required. Like `Host=localhost;Database=ficsitdb;Username=admin;Password=password` |
+| `Auth0:Domain`, `Auth0:Audience` | Required |
+| `Auth0:ManagementClientId`, `Auth0:ManagementClientSecret` | To delete accounts |
+| `Cors:Origin` | Required. The address of the frontend |
+| `Kestrel:Endpoints:Http:Url` | Address and port, `http://*:3000` by default. The section `Kestrel` can also [set up HTTPS](https://learn.microsoft.com/aspnet/core/fundamentals/servers/kestrel/endpoints) |
+| `TrustedProxies` | Which proxies may say who a request comes from: a number of proxies, addresses, or `true` for all. None by default |
+| `PublicRateLimit:MaxRequests`, `PublicRateLimit:Window` | For requests without a login, 100 per minute by default |
+| `Seq:ServerUrl`, `Seq:ApiKey` | Sends the logs to [Seq](https://datalust.co/seq). Without them, the logs only go to the console |
+
+#### Frontend
 
 Create or update `frontend/.env.development` with the following:
 

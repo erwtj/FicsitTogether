@@ -1,7 +1,6 @@
 using FicsitTogether.Api.ApplicationExtensions;
 
 var builder = WebApplication.CreateBuilder(args);
-builder.AddEnvFile();
 builder.Services.AddFicsitTogetherApi(builder.Configuration);
 
 var app = builder.Build();

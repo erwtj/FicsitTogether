@@ -22,11 +22,10 @@ RUN dotnet publish src/FicsitTogether.Api --no-restore --configuration Release -
 # ── Stage 2: lean runtime image ───────────────────────────────────────────────
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 
-# With HTTPS=true, cert.pem and cert.key have to be mounted in this directory
 WORKDIR /app/backend
 COPY --from=builder /app .
 
-# API_PORT decides the port, without this there is a warning about the default one of the image
+# The port is in appsettings.json, without this there is a warning about the default one of the image
 ENV ASPNETCORE_HTTP_PORTS=
 EXPOSE 3000
 

@@ -24,6 +24,7 @@ public class LoggingTests
         public static async Task<FakeSeq> StartAsync()
         {
             var builder = WebApplication.CreateSlimBuilder();
+            builder.Configuration.Sources.Clear(); // Otherwise it uses the port in the appsettings.json of the backend
             builder.Logging.ClearProviders();
             var seq = new FakeSeq(builder.Build());
             seq._server.Urls.Add("http://127.0.0.1:0");
@@ -65,7 +66,7 @@ public class LoggingTests
     public async Task Many_first_requests_at_once_are_not_an_error()
     {
         await using var seq = await FakeSeq.StartAsync();
-        await using (var app = new TestApp(await TestEnvironment.CreateDatabaseAsync(), ("SEQ_URL", seq.Url)))
+        await using (var app = new TestApp(await TestEnvironment.CreateDatabaseAsync(), ("Seq:ServerUrl", seq.Url)))
         {
             var pioneer = app.NewPioneer();
             await Task.WhenAll(Enumerable.Range(0, 10).Select(_ => pioneer.IdAsync()));
@@ -84,7 +85,7 @@ public class LoggingTests
         Pioneer owner;
         Guid ownerId, directory, project;
 
-        await using (var app = new TestApp(await TestEnvironment.CreateDatabaseAsync(), ("SEQ_URL", seq.Url), ("SEQ_API_KEY", "seq-key")))
+        await using (var app = new TestApp(await TestEnvironment.CreateDatabaseAsync(), ("Seq:ServerUrl", seq.Url), ("Seq:ApiKey", "seq-key")))
         {
             owner = app.NewPioneer();
             ownerId = await owner.IdAsync();

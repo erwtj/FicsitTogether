@@ -11,13 +11,13 @@ namespace FicsitTogether.Api.Auth;
 internal sealed class CurrentUserMiddleware(
     RequestDelegate next,
     IMemoryCache cache,
-    AppSettings settings,
+    IConfiguration configuration,
     ILogger<CurrentUserMiddleware> logger)
 {
     private static readonly TimeSpan CacheTime = TimeSpan.FromMinutes(1);
 
     /// <summary>Auth0 only allows custom claims with a URL in front of them, for which we use the audience.</summary>
-    private readonly string _usernameClaim = settings.Auth0Audience.TrimEnd('/') + "/username";
+    private readonly string _usernameClaim = configuration["Auth0:Audience"]!.TrimEnd('/') + "/username";
 
     public async Task InvokeAsync(HttpContext context, ISender sender)
     {

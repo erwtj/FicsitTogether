@@ -9,15 +9,18 @@ internal static class PublicRateLimit
 {
     public const string Policy = "public";
 
-    public static void AddPublicPolicy(this RateLimiterOptions options, AppSettings settings)
+    public static void AddPublicPolicy(this RateLimiterOptions options, IConfigurationSection limits)
     {
+        var maxRequests = limits.GetValue<int>("MaxRequests");
+        var window = limits.GetValue<TimeSpan>("Window");
+
         options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
         options.AddPolicy(Policy, context => RateLimitPartition.GetFixedWindowLimiter(
             context.Connection.RemoteIpAddress?.ToString() ?? "",
             _ => new FixedWindowRateLimiterOptions
             {
-                PermitLimit = settings.PublicRateLimitMaxRequests,
-                Window = settings.PublicRateLimitWindow,
+                PermitLimit = maxRequests,
+                Window = window,
             }));
         options.OnRejected = async (rejected, cancellationToken) =>
         {

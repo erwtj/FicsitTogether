@@ -8,14 +8,16 @@ namespace FicsitTogether.Api.Auth;
 internal static class Auth0JwtBearer
 {
     /// <summary>Accepts the tokens that Auth0 makes for our API.</summary>
-    public static void UseAuth0(this JwtBearerOptions options, AppSettings settings)
+    public static void UseAuth0(this JwtBearerOptions options, IConfigurationSection auth0)
     {
-        options.Authority = settings.Auth0Issuer;
+        var issuer = $"https://{auth0.GetRequiredSection("Domain").Value}/";
+
+        options.Authority = issuer;
         options.MapInboundClaims = false; // Keep "sub" instead of a name from the time of SOAP
         options.TokenValidationParameters = new TokenValidationParameters
         {
-            ValidIssuer = settings.Auth0Issuer,
-            ValidAudience = settings.Auth0Audience,
+            ValidIssuer = issuer,
+            ValidAudience = auth0.GetRequiredSection("Audience").Value,
             ValidAlgorithms = [SecurityAlgorithms.RsaSha256],
             ClockSkew = TimeSpan.FromSeconds(5),
         };

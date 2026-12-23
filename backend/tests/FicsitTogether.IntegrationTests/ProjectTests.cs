@@ -137,7 +137,7 @@ public class PublicTests
     [Test]
     public async Task Visitors_can_not_ask_too_much()
     {
-        await using var app = new TestApp(await TestEnvironment.CreateDatabaseAsync(), ("PUBLIC_RATE_LIMIT_MAX_REQUESTS", "3"));
+        await using var app = new TestApp(await TestEnvironment.CreateDatabaseAsync(), ("PublicRateLimit:MaxRequests", "3"));
         var visitor = app.CreateClient();
         for (var i = 0; i < 3; i++) await visitor.GetAsync($"/api/public/projects/{Guid.NewGuid()}").ShouldBeAsync(HttpStatusCode.Forbidden);
 

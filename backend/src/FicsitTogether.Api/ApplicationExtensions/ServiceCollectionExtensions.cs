@@ -7,7 +7,6 @@ using FicsitTogether.Core.ApplicationExtensions;
 using FicsitTogether.Core.Collaboration;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Server.Kestrel.Core;
 
 namespace FicsitTogether.Api.ApplicationExtensions;
 
@@ -19,29 +18,22 @@ public static class ServiceCollectionExtensions
     /// <summary>Cloudflare closes connections that are silent for 100 seconds.</summary>
     private static readonly TimeSpan PingInterval = TimeSpan.FromSeconds(30);
 
-    /// <summary>Adds everything of the API: the web server, logging, authentication, the endpoints and the hub.</summary>
-    public static IServiceCollection AddFicsitTogetherApi(this IServiceCollection services, IConfiguration configuration)
-    {
-        var settings = AppSettings.Read(configuration);
-
-        return services
-            .AddSingleton(settings)
-            .Configure<KestrelServerOptions>(options => options.Listen(settings))
-            .AddSeq(settings)
-            .AddAuth0(settings)
-            .AddHttp(settings)
+    /// <summary>Adds everything of the API: logging, authentication, the endpoints and the hub.</summary>
+    public static IServiceCollection AddFicsitTogetherApi(this IServiceCollection services, IConfiguration configuration) =>
+        services
+            .AddSeq(configuration.GetSection("Seq"))
+            .AddAuth0(configuration.GetRequiredSection("Auth0"))
+            .AddHttp(configuration)
             .AddCollaboration()
             .AddDependencies(configuration);
-    }
 
-    private static IServiceCollection AddSeq(this IServiceCollection services, AppSettings settings) =>
-        string.IsNullOrEmpty(settings.SeqUrl)
-            ? services
-            : services.AddLogging(logging => logging.AddSeq(settings.SeqUrl, settings.SeqApiKey));
+    /// <summary>Without the address of a Seq server, the logs only go to the console.</summary>
+    private static IServiceCollection AddSeq(this IServiceCollection services, IConfigurationSection seq) =>
+        string.IsNullOrEmpty(seq["ServerUrl"]) ? services : services.AddLogging(logging => logging.AddSeq(seq));
 
-    private static IServiceCollection AddAuth0(this IServiceCollection services, AppSettings settings)
+    private static IServiceCollection AddAuth0(this IServiceCollection services, IConfigurationSection auth0)
     {
-        services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options => options.UseAuth0(settings));
+        services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options => options.UseAuth0(auth0));
         services.AddAuthorizationBuilder()
             // For everything that does not say something else, also routes that don't exist
             .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build())
@@ -53,18 +45,18 @@ public static class ServiceCollectionExtensions
         services.AddHttpContextAccessor();
         services.AddMemoryCache();
         services.AddScoped<ICurrentUser, CurrentUser>();
-        services.AddHttpClient<IIdentityProvider, Auth0ManagementClient>(client => client.BaseAddress = new Uri(settings.Auth0Issuer));
+        services.AddHttpClient<IIdentityProvider, Auth0ManagementClient>(client => client.BaseAddress = new Uri($"https://{auth0["Domain"]}/"));
         return services;
     }
 
-    private static IServiceCollection AddHttp(this IServiceCollection services, AppSettings settings)
+    private static IServiceCollection AddHttp(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddEndpoints();
         services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = true); // So ExceptionHandler can add a body
         services.AddExceptionHandler<ExceptionHandler>();
-        services.AddRateLimiter(options => options.AddPublicPolicy(settings));
+        services.AddRateLimiter(options => options.AddPublicPolicy(configuration.GetRequiredSection("PublicRateLimit")));
         services.AddCors(options => options.AddDefaultPolicy(policy => policy
-            .WithOrigins(settings.CorsOrigin)
+            .WithOrigins(configuration.GetRequiredSection("Cors:Origin").Value!)
             .WithMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
             .WithHeaders("Content-Type", "Authorization")
             .AllowCredentials()));

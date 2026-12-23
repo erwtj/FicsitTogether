@@ -30,15 +30,15 @@ internal sealed class TestApp(string database, params (string Key, string Value)
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        builder.UseEnvironment("Testing"); // Development would read the .env file
-        builder.UseSetting("DATABASE_URL", database);
-        builder.UseSetting("AUTH0_DOMAIN", "auth.test");
-        builder.UseSetting("AUTH0_AUDIENCE", Audience);
-        builder.UseSetting("CORS_ORIGIN", "https://frontend.test");
-        builder.UseSetting("PUBLIC_RATE_LIMIT_MAX_REQUESTS", "100000");
+        builder.UseEnvironment("Testing"); // Development would read the user secrets
+        builder.UseSetting("ConnectionStrings:Database", database);
+        builder.UseSetting("Auth0:Domain", "auth.test");
+        builder.UseSetting("Auth0:Audience", Audience);
+        builder.UseSetting("Cors:Origin", "https://frontend.test");
+        builder.UseSetting("PublicRateLimit:MaxRequests", "100000");
         foreach (var (key, value) in settings) builder.UseSetting(key, value);
 
-        if (settings.All(setting => setting.Key != "SEQ_URL")) builder.ConfigureLogging(logging => logging.ClearProviders());
+        if (settings.All(setting => setting.Key != "Seq:ServerUrl")) builder.ConfigureLogging(logging => logging.ClearProviders());
         builder.ConfigureTestServices(services =>
         {
             services.Replace(ServiceDescriptor.Singleton<IIdentityProvider>(Auth0));

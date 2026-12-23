@@ -12,9 +12,7 @@ public static class WebApplicationExtensions
     /// <summary>Adds the middleware and the routes, and prepares the projects that the API uses, like the database.</summary>
     public static async Task UseFicsitTogetherApiAsync(this WebApplication app)
     {
-        var settings = app.Services.GetRequiredService<AppSettings>();
-
-        if (TrustedProxies.Parse(settings.TrustProxy) is { } forwardedHeaders) app.UseForwardedHeaders(forwardedHeaders);
+        if (TrustedProxies.Parse(app.Configuration["TrustedProxies"]) is { } forwardedHeaders) app.UseForwardedHeaders(forwardedHeaders);
         if (app.Environment.IsDevelopment()) app.UseMiddleware<TimingMiddleware>();
         app.UseCors();
         app.UseExceptionHandler(_ => { });

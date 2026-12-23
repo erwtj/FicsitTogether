@@ -1,7 +1,6 @@
 using System.Net;
 using System.Text.Json;
 using FicsitTogether.Api.Auth;
-using FicsitTogether.Api.Infrastructure;
 using Microsoft.Extensions.Configuration;
 
 namespace FicsitTogether.UnitTests.Api;
@@ -24,9 +23,10 @@ public class Auth0ManagementClientTests
 
     private static Task DeleteAsync(FakeAuth0 auth0)
     {
-        var settings = AppSettings.Read(new ConfigurationBuilder().AddInMemoryCollection([new("AUTH0_DOMAIN", "auth.test")]).Build());
-        var http = new HttpClient(auth0) { BaseAddress = new Uri(settings.Auth0Issuer) };
-        return new Auth0ManagementClient(http, settings).DeleteUserAsync("auth0|123", CancellationToken.None);
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(
+            [new("Auth0:ManagementClientId", "client"), new("Auth0:ManagementClientSecret", "secret")]).Build();
+        var http = new HttpClient(auth0) { BaseAddress = new Uri("https://auth.test/") };
+        return new Auth0ManagementClient(http, configuration).DeleteUserAsync("auth0|123", CancellationToken.None);
     }
 
     [Test]
@@ -40,6 +40,8 @@ public class Auth0ManagementClientTests
         auth0.Requests[0].Url.ShouldBe("https://auth.test/oauth/token");
         var body = JsonElement.Parse(auth0.Requests[0].Body);
         body.GetProperty("grant_type").GetString().ShouldBe("client_credentials");
+        body.GetProperty("client_id").GetString().ShouldBe("client");
+        body.GetProperty("client_secret").GetString().ShouldBe("secret");
         body.GetProperty("audience").GetString().ShouldBe("https://auth.test/api/v2/");
         auth0.Requests[1].ShouldBe(("DELETE", "https://auth.test/api/v2/users/auth0%7C123", "Bearer management-token", ""));
     }

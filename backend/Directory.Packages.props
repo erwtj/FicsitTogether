@@ -4,7 +4,6 @@
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
   <ItemGroup>
-    <PackageVersion Include="DotNetEnv" Version="3.2.0" />
     <PackageVersion Include="FluentValidation.DependencyInjectionExtensions" Version="12.2.0" />
     <!-- 12.x is the last MediatR with a free license for everyone (Apache 2.0), from 13 on it needs a license key -->
     <PackageVersion Include="MediatR" Version="12.5.0" />
